@@ -113,6 +113,14 @@
         <div><b>Reason</b><div id="t-reject-text"></div></div>
       </div>
 
+      <div id="t-resubmit" class="notice notice-success" hidden style="margin-bottom:16px">
+        <i data-icon="retry"></i>
+        <div style="flex:1"><b>You can submit this order again</b>
+          <div>Upload new, clear photos of the product. You will get a new Tracking ID.</div>
+          <a id="t-resubmit-btn" class="btn btn-success btn-sm mt-8" href="#">Submit again</a>
+        </div>
+      </div>
+
       <div class="card">
         <h3 style="display:flex;align-items:center;gap:8px"><i data-icon="gift"></i>Reward</h3>
         <div id="t-reward" class="small"></div>
@@ -250,6 +258,8 @@
       $('t-info-text').textContent = d.infoRequest || '';
       $('t-reject').hidden = !(d.status === 'Rejected' && d.rejectionReason);
       $('t-reject-text').textContent = d.rejectionReason || '';
+      $('t-resubmit').hidden = !d.resubmitAllowed;
+      $('t-resubmit-btn').href = BOOT.appUrl || '#';
 
       $('t-reward').innerHTML = rewardHtml(d);
       var r = d.reward;

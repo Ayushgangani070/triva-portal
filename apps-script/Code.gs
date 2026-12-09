@@ -523,6 +523,7 @@ function publicView_(c, markRead) {
       return { from: m['Sender'] === 'Admin' ? 'admin' : 'customer', text: m['Message'], at: fmtDate_(m['Timestamp'], true) };
     }),
     canReply: true,
+    resubmitAllowed: status === APP.STATUS.REJECTED && String(c['Order Key']).indexOf('#R') > 0,
     canAddPhotos: status === APP.STATUS.VERIFYING && !!c['Info Request'] && extraUsed < toInt_(s.MAX_EXTRA_PHOTOS, 5),
     extraPhotosLeft: Math.max(0, toInt_(s.MAX_EXTRA_PHOTOS, 5) - extraUsed),
     rewardAmountDefault: toInt_(s.REWARD_AMOUNT, 0)
@@ -1303,6 +1304,10 @@ function adm_action(req) {
       if (req.action === 'request_info') { set('Info Request', txt_(message)); }
       if (req.action === 'allow_resubmit' && String(c['Order Key']).indexOf('#R') < 0) {
         set('Order Key', txt_(c['Order Key'] + '#R' + now.getTime()));
+        getSheet_(APP.SHEETS.CONVERSATIONS).appendRow([
+          txt_('MSG-' + uuidHex_().slice(0, 10).toUpperCase()), txt_(c['Tracking ID']), txt_('Admin'),
+          txt_('Good news: you can submit this order again. Tap "Submit again" on this page and upload clear photos of the product.'), now, txt_('Unread')
+        ]);
       }
       if (req.action === 'request_info') {
         getSheet_(APP.SHEETS.CONVERSATIONS).appendRow([

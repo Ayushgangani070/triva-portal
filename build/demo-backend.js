@@ -108,7 +108,7 @@
       reward: s.reward ? { status: s.reward.status, amount: s.reward.amount, paidOn: s.reward.paidOn ? fmt(s.reward.paidOn) : '', refLast4: String(s.reward.ref || '').slice(-4),
         upiMasked: maskUpi(s.reward.upi), canEditUpi: s.reward.status !== 'Paid' && s.reward.status !== 'Processing' } : null,
       messages: s.msgs.map(function (m) { return { from: m.from, text: m.text, at: fmt(m.ts, true) }; }),
-      canReply: true, canAddPhotos: s.status === S.VERIFYING && !!s.info && s.extra < 5, extraPhotosLeft: 5 - s.extra,
+      canReply: true, resubmitAllowed: s.status === S.REJECTED && !!s.resubmit, canAddPhotos: s.status === S.VERIFYING && !!s.info && s.extra < 5, extraPhotosLeft: 5 - s.extra,
       history: s.hist.filter(function (h) { return h.next; }).slice().reverse().map(function (h) { return { status: h.next, at: fmt(h.ts, true) }; })
     };
   }
@@ -273,7 +273,7 @@
       if (a.action === 'reopen') s.reason = '';
       if (a.action === 'request_info') { s.info = a.message; s.msgs.push({ from: 'admin', text: a.message, ts: Date.now(), read: false }); }
       if (a.action === 'approve' && !s.reward) s.reward = { status: 'Pending', amount: 50, method: 'UPI', paidOn: 0, ref: '', upi: '', upiName: '', remarks: '', updated: Date.now() };
-      if (a.action === 'allow_resubmit') s.resubmit = true;
+      if (a.action === 'allow_resubmit') { s.resubmit = true; s.msgs.push({ from: 'admin', text: 'Good news: you can submit this order again. Tap "Submit again" on this page and upload clear photos of the product.', ts: Date.now(), read: false }); }
       s.hist.push({ action: t[2], prev: prev, next: t[1] !== prev ? t[1] : '', ts: Date.now(), actor: 'admin', note: a.reason || a.message || '' });
       save(d);
       return { ok: true, record: record(s, d) };
