@@ -61,3 +61,9 @@ Until the Google part is connected, the site runs in **DEMO MODE**: sample data,
 - `build/build.mjs` – turns the page sources into `dist/` for GitHub Pages.
 - `.github/workflows/pages.yml` – builds and publishes the website on every push to `main`.
 - `.github/workflows/apps-script.yml` – optional automatic backend deploy (needs secrets, see the file).
+
+## Hosting on Cloudflare Pages (optional)
+
+Cloudflare dashboard → Workers & Pages → Create → Pages → Connect to Git → pick this repository.
+Build command: `node build/build.mjs` · Build output directory: `dist` · Production branch: `main`.
+Then in the admin panel → Settings → **Public website address**, enter the `https://<project>.pages.dev/` address so every tracking link uses it.

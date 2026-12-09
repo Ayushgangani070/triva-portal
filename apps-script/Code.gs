@@ -1380,10 +1380,12 @@ function apiFunctions_() {
   };
 }
 
-/** Accepts only a GitHub Pages address as the link base (custom domains go in the PUBLIC_URL setting). */
+/** Accepts only a GitHub Pages or Cloudflare Pages address as the link base (custom domains go in the PUBLIC_URL setting). */
 function safeBase_(b) {
   b = String(b || '');
-  return /^https:\/\/[a-z0-9-]{1,39}\.github\.io\/([A-Za-z0-9._-]{1,100}\/)?$/.test(b) ? b : '';
+  if (/^https:\/\/[a-z0-9-]{1,39}\.github\.io\/([A-Za-z0-9._-]{1,100}\/)?$/.test(b)) return b;
+  if (/^https:\/\/([a-z0-9-]{1,63}\.)?[a-z0-9-]{1,63}\.pages\.dev\/$/.test(b)) return b; // Cloudflare Pages
+  return '';
 }
 
 function doPost(e) {
