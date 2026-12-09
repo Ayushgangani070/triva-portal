@@ -221,7 +221,7 @@
       p.payload = payload;
       if (p.removed) return null;
       setState(p, 'uploading');
-      return callServer('api_uploadPhoto', { draftId: S.draftId, kind: p.kind, mimeType: payload.mime, data: payload.data });
+      return callServer('api_uploadPhoto', { draftId: S.draftId, kind: p.kind, mimeType: payload.mime, data: payload.data, thumb: payload.thumb });
     }).then(function (res) {
       if (!res) return;
       if (p.removed) {

@@ -146,7 +146,14 @@
             longest = Math.round(longest * 0.75);
           }
           URL.revokeObjectURL(src);
-          if (out) resolve(out); else reject(new Error('too large'));
+          if (!out) { reject(new Error('too large')); return; }
+          var ts = Math.min(1, 320 / Math.max(img.naturalWidth, img.naturalHeight));
+          var tc = document.createElement('canvas');
+          tc.width = Math.max(1, Math.round(img.naturalWidth * ts)); tc.height = Math.max(1, Math.round(img.naturalHeight * ts));
+          var tx = tc.getContext('2d'); tx.fillStyle = '#FFFFFF'; tx.fillRect(0, 0, tc.width, tc.height); tx.drawImage(img, 0, 0, tc.width, tc.height);
+          var turl = tc.toDataURL('image/jpeg', 0.72);
+          out.thumb = turl.slice(turl.indexOf(',') + 1);
+          resolve(out);
         } catch (err) {
           URL.revokeObjectURL(src);
           reject(err);

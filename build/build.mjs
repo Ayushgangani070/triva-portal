@@ -13,11 +13,12 @@ const OUT = path.join(ROOT, 'dist');
 function readConfig() {
   const file = path.join(ROOT, 'site-config.json');
   const fromFile = fs.existsSync(file) ? JSON.parse(fs.readFileSync(file, 'utf8')) : {};
-  const apiUrl = String(process.env.API_URL || fromFile.apiUrl || '').trim();
-  if (apiUrl && !/^https:\/\/script\.google\.com\/macros\/s\/[A-Za-z0-9_-]+\/exec$/.test(apiUrl)) {
-    throw new Error('API URL must look like https://script.google.com/macros/s/XXXX/exec — got: ' + apiUrl);
+  // On Cloudflare Pages (CF_PAGES=1) the API runs on the same site at /api.
+  const apiUrl = String(process.env.API_URL || (process.env.CF_PAGES === '1' ? '/api' : fromFile.apiUrl) || '').trim();
+  if (apiUrl && apiUrl !== '/api' && !/^https:\/\/script\.google\.com\/macros\/s\/[A-Za-z0-9_-]+\/exec$/.test(apiUrl)) {
+    throw new Error('API URL must be /api or look like https://script.google.com/macros/s/XXXX/exec — got: ' + apiUrl);
   }
-  return { apiUrl };
+  return { apiUrl, cloudflare: apiUrl === '/api' };
 }
 
 const DEFAULT_LIMITS = { maxProduct: 5, maxShots: 1, maxOriginalMb: 15, imageMaxPx: 1600, maxUploadKb: 2500 };
@@ -28,7 +29,7 @@ const CSP = [
   "style-src 'self' 'unsafe-inline' https://fonts.googleapis.com",
   "font-src https://fonts.gstatic.com",
   "img-src 'self' data: blob:",
-  "connect-src https://script.google.com https://script.googleusercontent.com",
+  "connect-src 'self' https://script.google.com https://script.googleusercontent.com",
   "base-uri 'self'",
   "form-action 'none'",
   "object-src 'none'"
@@ -50,7 +51,7 @@ var BOOT = (function () {
   var q = new URLSearchParams(location.search), t = q.get('t') || '';
   var base = location.href.split(/[?#]/)[0].replace(/(track|admin)\\/(index\\.html)?$/, '').replace(/index\\.html$/, '');
   if (!/\\/$/.test(base)) base += '/';
-  window.TRIVA_API = { apiUrl: ${JSON.stringify(cfg.apiUrl)}, demo: ${demo}, base: base, page: ${JSON.stringify(page)} };
+  window.TRIVA_API = { apiUrl: ${JSON.stringify(cfg.apiUrl)}, demo: ${demo}, multipart: ${!!cfg.cloudflare}, base: base, page: ${JSON.stringify(page)} };
   var token = /^[a-f0-9]{64}$/.test(t) ? t : '';
   return {
     appUrl: base, reviewTime: '2-3 days', contact: '', accepting: true,
@@ -101,6 +102,18 @@ buildPage('Index', 'index.html', 'portal', cfg);
 buildPage('CustomerTracking', 'track/index.html', 'track', cfg);
 buildPage('Admin', 'admin/index.html', 'admin', cfg);
 fs.writeFileSync(path.join(OUT, '.nojekyll'), '');
+// Cloudflare Pages security headers (ignored by GitHub Pages).
+fs.writeFileSync(path.join(OUT, '_headers'), `/*
+  X-Frame-Options: DENY
+  X-Content-Type-Options: nosniff
+  Referrer-Policy: no-referrer
+  Permissions-Policy: geolocation=(), microphone=(), payment=()
+  Strict-Transport-Security: max-age=31536000
+  Content-Security-Policy: ${CSP}; frame-ancestors 'none'
+/admin/*
+  X-Robots-Tag: noindex, nofollow
+  Cache-Control: no-store
+`);
 fs.writeFileSync(path.join(OUT, 'robots.txt'), 'User-agent: *\nDisallow: /admin/\nDisallow: /track/\n');
 fs.writeFileSync(path.join(OUT, '404.html'), `<!DOCTYPE html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Not found</title></head>
 <body style="font-family:system-ui,sans-serif;text-align:center;padding:60px 20px;color:#111827"><h1 style="font-size:22px">Page not found</h1>

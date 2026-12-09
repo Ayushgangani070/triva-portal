@@ -361,7 +361,7 @@
           }
           status.innerHTML = '<span class="spinner" style="display:inline-block;width:12px;height:12px;vertical-align:-2px"></span> Uploading photo ' + (done + failed + 1) + '…';
           compressImage(f).then(function (p) {
-            return callServer('api_uploadExtra', { token: T.token, mimeType: p.mime, data: p.data });
+            return callServer('api_uploadExtra', { token: T.token, mimeType: p.mime, data: p.data, thumb: p.thumb });
           }).then(function (res) {
             if (res.ok) { done++; render(res.data); } else { failed++; toast(res.message, 4000); if (res.code === 'LIMIT' || res.code === 'STATE') files = []; }
             next();

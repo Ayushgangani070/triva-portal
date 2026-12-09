@@ -9,8 +9,23 @@
 
   var cfg = window.TRIVA_API || {};
 
+  function b64Blob(b64, type) {
+    var bin = atob(b64), arr = new Uint8Array(bin.length);
+    for (var i = 0; i < bin.length; i++) arr[i] = bin.charCodeAt(i);
+    return new Blob([arr], { type: type });
+  }
+
   function call(fn, arg) {
     if (cfg.demo) return window.TrivaDemo.call(fn, arg);
+    if (cfg.multipart && (fn === 'api_uploadPhoto' || fn === 'api_uploadExtra') && arg && arg.data) {
+      var meta = Object.assign({}, arg); delete meta.data; delete meta.thumb;
+      var form = new FormData();
+      form.append('meta', JSON.stringify({ fn: fn, arg: meta }));
+      form.append('file', b64Blob(arg.data, arg.mimeType || 'image/jpeg'), 'photo');
+      if (arg.thumb) form.append('thumb', b64Blob(arg.thumb, 'image/jpeg'), 'thumb.jpg');
+      return fetch(cfg.apiUrl, { method: 'POST', body: form, credentials: 'omit', cache: 'no-store' })
+        .then(function (r) { if (!r.ok) throw new Error('HTTP ' + r.status); return r.json(); });
+    }
     return fetch(cfg.apiUrl, {
       method: 'POST',
       headers: { 'Content-Type': 'text/plain;charset=utf-8' },

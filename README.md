@@ -62,8 +62,15 @@ Until the Google part is connected, the site runs in **DEMO MODE**: sample data,
 - `.github/workflows/pages.yml` – builds and publishes the website on every push to `main`.
 - `.github/workflows/apps-script.yml` – optional automatic backend deploy (needs secrets, see the file).
 
-## Hosting on Cloudflare Pages (optional)
+## Hosting on Cloudflare (fast version)
 
-Cloudflare dashboard → Workers & Pages → Create → Pages → Connect to Git → pick this repository.
-Build command: `node build/build.mjs` · Build output directory: `dist` · Production branch: `main`.
-Then in the admin panel → Settings → **Public website address**, enter the `https://<project>.pages.dev/` address so every tracking link uses it.
+Cloudflare Pages serves the website and runs the backend in `functions/api/` with a D1 database and an R2 bucket for photos.
+
+1. Cloudflare dashboard → Workers & Pages → Create → Pages → Connect to Git → this repository.
+   Build command `node build/build.mjs` · Output directory `dist` · Production branch `main`.
+2. Storage & Databases → D1 → create database `triva-db`. R2 → create bucket `triva-photos`.
+3. Pages project → Settings → Bindings: D1 database `DB` → `triva-db`; R2 bucket `PHOTOS` → `triva-photos`.
+4. Settings → Variables and secrets: add Secret `ADMIN_SETUP_CODE` (any 8+ characters you choose).
+5. Deployments → Retry deployment. Open `/admin/`, enter the setup code, create your password.
+
+Tables are created automatically on the first request.

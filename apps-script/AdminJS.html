@@ -235,7 +235,7 @@
         $('d-storage').hidden = false;
         $('d-meter').style.width = pct.toFixed(1) + '%';
         $('d-meter').style.background = pct > 85 ? 'var(--red-600)' : 'var(--navy-700)';
-        $('d-storage-text').textContent = gb(res.storage.used) + ' of ' + gb(res.storage.limit) + ' used (' + pct.toFixed(0) + '%) across your whole Google account';
+        $('d-storage-text').textContent = gb(res.storage.used) + ' of ' + gb(res.storage.limit) + ' used (' + pct.toFixed(1) + '%)';
       }
     });
   }
@@ -416,7 +416,7 @@
         msgPanel + cashPanel +
         '<div class="panel"><h3>Activity</h3><ul class="act-list">' + activity + '</ul></div>' +
         '<div class="danger-zone mt-16"><h3 style="color:var(--red-600);margin:0 0 6px">Delete complete record</h3>' +
-        '<p class="xs muted" style="margin:0 0 10px">Removes all photos from Google Drive permanently and deletes the customer details, messages and reward from the sheets. Cannot be undone.</p>' +
+        '<p class="xs muted" style="margin:0 0 10px">Permanently deletes all photos, customer details, messages and reward. Cannot be undone.</p>' +
         '<button type="button" class="btn btn-danger btn-sm" id="r-delete">' + icon('trash') + 'Delete record</button></div>' +
       '</div></div>';
     var th = $('r-thread'); if (th) th.scrollTop = th.scrollHeight;
@@ -562,7 +562,7 @@
       var u = list[index];
       root.innerHTML = '<div class="lb"><div class="bar"><span class="name">' + esc(u.name) + ' <span class="muted xs">(' + (index + 1) + ' of ' + list.length + ')</span></span>' +
         '<a class="btn btn-sm" id="lb-dl" ' + (A.full[u.uploadId] ? 'href="' + A.full[u.uploadId] + '" download="' + esc(u.trackingId + '_' + u.name) + '"' : 'aria-disabled="true"') + '>' + icon('download') + 'Download</a>' +
-        '<a class="btn btn-sm" href="' + esc(u.driveUrl) + '" target="_blank" rel="noopener">' + icon('external') + 'Open in Drive</a>' +
+        (u.driveUrl && u.driveUrl.charAt(0) !== '#' ? '<a class="btn btn-sm" href="' + esc(u.driveUrl) + '" target="_blank" rel="noopener">' + icon('external') + 'Open in Drive</a>' : '') +
         '<button class="btn btn-sm" type="button" data-lb-close>' + icon('x') + 'Close</button></div>' +
         '<div class="stage">' + (list.length > 1 ? '<button class="nav-btn prev" type="button" data-lb-go="-1" aria-label="Previous">' + icon('chev-left') + '</button>' : '') +
         (A.full[u.uploadId] ? '<img src="' + A.full[u.uploadId] + '" alt="' + esc(u.name) + '">' : '<span class="spinner" style="color:#fff;width:28px;height:28px"></span>') +
@@ -667,7 +667,7 @@
   function confirmDeleteImage(uploadId, name, after) {
     modal({
       title: 'Delete this photo permanently?',
-      body: '<p class="small" style="margin-top:0"><b>' + esc(name) + '</b> will be deleted from Google Drive permanently. This cannot be undone.</p>',
+      body: '<p class="small" style="margin-top:0"><b>' + esc(name) + '</b> will be deleted from storage permanently. This cannot be undone.</p>',
       confirm: 'Delete photo', cls: 'btn-danger',
       onConfirm: function () {
         return api('adm_deleteImage', { uploadId: uploadId }).then(function (res) {
@@ -682,7 +682,7 @@
   function confirmDeleteRecord(trackingId) {
     modal({
       title: 'Delete ' + trackingId + ' completely?',
-      body: '<p class="small" style="margin-top:0">This permanently deletes all photos from Google Drive and removes the customer details, messages, reward and history from your sheets. <b>This cannot be undone.</b></p>' +
+      body: '<p class="small" style="margin-top:0">This permanently deletes all photos and removes the customer details, messages, reward and history. <b>This cannot be undone.</b></p>' +
         '<div class="field mb-0" id="del-field"><label class="label" for="del-confirm">Type <b>' + esc(trackingId) + '</b> to confirm</label>' +
         '<input class="input" id="del-confirm" autocomplete="off" spellcheck="false"><div class="error"></div></div>',
       confirm: 'Delete permanently', cls: 'btn-danger',
@@ -965,7 +965,7 @@
     var b = this;
     modal({
       title: 'Run automatic deletion now?',
-      body: '<p class="small" style="margin-top:0">Photos of submissions past the retention period are deleted permanently from Google Drive. Records stay.</p>',
+      body: '<p class="small" style="margin-top:0">Photos of submissions past the retention period are deleted permanently. Records stay.</p>',
       confirm: 'Run now', cls: 'btn-danger',
       onConfirm: function () {
         return api('adm_runRetention', {}).then(function (res) {
