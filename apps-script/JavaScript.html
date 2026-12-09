@@ -252,45 +252,6 @@
     });
   }
 
-  /** Shrinks a photo to IMAGE_MAX_PX and re-encodes as JPEG under MAX_UPLOAD_KB. */
-  function compressImage(file) {
-    return new Promise(function (resolve, reject) {
-      var src = URL.createObjectURL(file);
-      var img = new Image();
-      img.onload = function () {
-        try {
-          var maxBytes = L.maxUploadKb * 1024 * 0.95;
-          var longest = L.imageMaxPx;
-          var out = null;
-          for (var round = 0; round < 4 && !out; round++) {
-            var scale = Math.min(1, longest / Math.max(img.naturalWidth, img.naturalHeight));
-            var w = Math.max(1, Math.round(img.naturalWidth * scale));
-            var h = Math.max(1, Math.round(img.naturalHeight * scale));
-            var canvas = document.createElement('canvas');
-            canvas.width = w; canvas.height = h;
-            var ctx = canvas.getContext('2d');
-            ctx.fillStyle = '#FFFFFF';
-            ctx.fillRect(0, 0, w, h);
-            ctx.drawImage(img, 0, 0, w, h);
-            for (var q = 0.82; q >= 0.5; q -= 0.08) {
-              var dataUrl = canvas.toDataURL('image/jpeg', q);
-              var b64 = dataUrl.slice(dataUrl.indexOf(',') + 1);
-              if (b64.length * 0.75 <= maxBytes) { out = { mime: 'image/jpeg', data: b64 }; break; }
-            }
-            longest = Math.round(longest * 0.75);
-          }
-          URL.revokeObjectURL(src);
-          if (out) resolve(out); else reject(new Error('too large'));
-        } catch (err) {
-          URL.revokeObjectURL(src);
-          reject(err);
-        }
-      };
-      img.onerror = function () { URL.revokeObjectURL(src); reject(new Error('decode')); };
-      img.src = src;
-    });
-  }
-
   function removePhoto(id) {
     var p = S.photos.find(function (x) { return x.id === id; });
     if (!p) return;

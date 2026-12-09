@@ -12,6 +12,7 @@
     'share': '<circle cx="18" cy="5" r="3"/><circle cx="6" cy="12" r="3"/><circle cx="18" cy="19" r="3"/><path d="m8.59 13.51 6.83 3.98"/><path d="m15.41 6.51-6.82 3.98"/>',
     'alert': '<circle cx="12" cy="12" r="10"/><path d="M12 8v4"/><path d="M12 16h.01"/>',
     'info': '<circle cx="12" cy="12" r="10"/><path d="M12 16v-4"/><path d="M12 8h.01"/>',
+    'message': '<path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"/>',
     'search': '<circle cx="11" cy="11" r="8"/><path d="m21 21-4.3-4.3"/>',
     'refresh': '<path d="M3 12a9 9 0 0 1 9-9 9.75 9.75 0 0 1 6.74 2.74L21 8"/><path d="M21 3v5h-5"/><path d="M21 12a9 9 0 0 1-9 9 9.75 9.75 0 0 1-6.74-2.74L3 16"/><path d="M8 16H3v5"/>',
     'retry': '<path d="M3 12a9 9 0 1 0 9-9 9.75 9.75 0 0 0-6.74 2.74L3 8"/><path d="M3 3v5h5"/>',
@@ -116,6 +117,46 @@
   function badge(status) {
     return '<span class="badge ' + (STATUS_CLASS[status] || 'b-received') + '">' + esc(status) + '</span>';
   }
+
+  /** Shrinks a photo to IMAGE_MAX_PX and re-encodes as JPEG under MAX_UPLOAD_KB. */
+  function compressImage(file) {
+    return new Promise(function (resolve, reject) {
+      var src = URL.createObjectURL(file);
+      var img = new Image();
+      img.onload = function () {
+        try {
+          var maxBytes = BOOT.limits.maxUploadKb * 1024 * 0.95;
+          var longest = BOOT.limits.imageMaxPx;
+          var out = null;
+          for (var round = 0; round < 4 && !out; round++) {
+            var scale = Math.min(1, longest / Math.max(img.naturalWidth, img.naturalHeight));
+            var w = Math.max(1, Math.round(img.naturalWidth * scale));
+            var h = Math.max(1, Math.round(img.naturalHeight * scale));
+            var canvas = document.createElement('canvas');
+            canvas.width = w; canvas.height = h;
+            var ctx = canvas.getContext('2d');
+            ctx.fillStyle = '#FFFFFF';
+            ctx.fillRect(0, 0, w, h);
+            ctx.drawImage(img, 0, 0, w, h);
+            for (var q = 0.82; q >= 0.5; q -= 0.08) {
+              var dataUrl = canvas.toDataURL('image/jpeg', q);
+              var b64 = dataUrl.slice(dataUrl.indexOf(',') + 1);
+              if (b64.length * 0.75 <= maxBytes) { out = { mime: 'image/jpeg', data: b64 }; break; }
+            }
+            longest = Math.round(longest * 0.75);
+          }
+          URL.revokeObjectURL(src);
+          if (out) resolve(out); else reject(new Error('too large'));
+        } catch (err) {
+          URL.revokeObjectURL(src);
+          reject(err);
+        }
+      };
+      img.onerror = function () { URL.revokeObjectURL(src); reject(new Error('decode')); };
+      img.src = src;
+    });
+  }
+
 
   function setFieldError(fieldEl, message) {
     if (!fieldEl) return;

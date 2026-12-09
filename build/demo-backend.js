@@ -2,7 +2,8 @@
  * Used only when the site is built without an Apps Script API URL.
  * Everything is stored in this browser (localStorage). Nothing is uploaded anywhere. */
 (function () {
-  var KEY = 'triva_demo_v1';
+  var KEY = 'triva_demo_v2';
+  var TEMPLATES = ['Thank you! We are checking your photos.', 'Please add a clearer photo of the product.', 'Your reward has been sent. Thank you!'];
   var PASSWORD = 'demo1234';
   var SESSION = 'd'.repeat(64);
   var S = {
@@ -55,10 +56,19 @@
         feedback: i % 2 ? 'Good quality. Colour slightly lighter than the photo.' : '', promo: i % 2 === 0,
         reason: p[4] === S.REJECTED ? 'Photos do not match the order' : '', info: '', notes: '', resubmit: false,
         photos: photos, shots: 0, hist: hist,
-        reward: p[4] === S.PAID ? { status: 'Paid', amount: 50, paidOn: ts + 2 * day, ref: 'UPI4471' } : null
+        reward: p[4] === S.PAID ? { status: 'Paid', amount: 50, method: 'UPI', paidOn: ts + 2 * day, ref: 'UPI4471', upi: 'kavya.r@okhdfc', upiName: 'Kavya R', remarks: '', updated: ts + 2 * day }
+          : p[4] === S.APPROVED ? { status: 'Pending', amount: 50, method: 'UPI', paidOn: 0, ref: '', upi: 'priya.s@ybl', upiName: 'Priya S', remarks: '', updated: ts + 7200000 } : null,
+        msgs: [], extra: 0
       };
     });
-    return { seq: subs.length, subs: subs.reverse() };
+    subs[1].info = 'Please add one clear photo of the product label.';
+    subs[1].hist.push({ action: 'Additional information requested', prev: S.VERIFYING, next: '', ts: subs[1].ts + 3700000, actor: 'admin', note: subs[1].info });
+    subs[1].msgs = [
+      { from: 'admin', text: subs[1].info, ts: subs[1].ts + 3700000, read: true },
+      { from: 'customer', text: 'Sure, I will add it tonight. Is the side view also okay?', ts: subs[1].ts + 9000000, read: false }
+    ];
+    subs[3].msgs = [{ from: 'customer', text: 'Thank you for the quick approval!', ts: subs[3].ts + 8000000, read: true }];
+    return { seq: subs.length, subs: subs.reverse(), deletions: [], log: [] };
   }
 
   function load() { try { var d = JSON.parse(localStorage.getItem(KEY)); if (d && d.subs) return d; } catch (e) { /* fresh */ } var s = seed(); save(s); return s; }
@@ -95,15 +105,30 @@
       submittedAt: fmt(s.ts), status: s.status, rejectionReason: s.status === S.REJECTED ? s.reason : '',
       infoRequest: s.status === S.VERIFYING ? s.info : '', productPhotos: s.photos.length - s.shots, screenshots: s.shots,
       mobileMasked: mask(s.mobile), reviewTime: '2-3 days',
-      reward: s.reward ? { status: s.reward.status, amount: s.reward.amount, paidOn: s.reward.paidOn ? fmt(s.reward.paidOn) : '', refLast4: String(s.reward.ref || '').slice(-4) } : null,
+      reward: s.reward ? { status: s.reward.status, amount: s.reward.amount, paidOn: s.reward.paidOn ? fmt(s.reward.paidOn) : '', refLast4: String(s.reward.ref || '').slice(-4),
+        upiMasked: maskUpi(s.reward.upi), canEditUpi: s.reward.status !== 'Paid' && s.reward.status !== 'Processing' } : null,
+      messages: s.msgs.map(function (m) { return { from: m.from, text: m.text, at: fmt(m.ts, true) }; }),
+      canReply: true, canAddPhotos: s.status === S.VERIFYING && !!s.info && s.extra < 5, extraPhotosLeft: 5 - s.extra,
       history: s.hist.filter(function (h) { return h.next; }).slice().reverse().map(function (h) { return { status: h.next, at: fmt(h.ts, true) }; })
     };
   }
+  function maskUpi(u) { u = String(u || ''); var at = u.indexOf('@'); return !u ? '' : at < 1 ? '\u2022\u2022\u2022\u2022' : u.slice(0, Math.min(2, at)) + '\u2022\u2022\u2022\u2022' + u.slice(at); }
+  function unread(s) { return s.msgs.filter(function (m) { return m.from === 'customer' && !m.read; }).length; }
+  function cbView(s) {
+    var r = s.reward; if (!r) return null;
+    var pd = r.paidOn ? new Date(r.paidOn) : null;
+    return { status: r.status, amount: r.amount, method: r.method || 'UPI', reference: r.ref || '', upi: r.upi || '', upiName: r.upiName || '', remarks: r.remarks || '',
+      paymentDate: pd ? pd.getFullYear() + '-' + ('0' + (pd.getMonth() + 1)).slice(-2) + '-' + ('0' + pd.getDate()).slice(-2) : '',
+      paidOn: pd ? fmt(r.paidOn) : '', updated: fmt(r.updated || s.updated, true) };
+  }
+  function thread(s, markCust) { if (markCust) s.msgs.forEach(function (m) { if (m.from === 'customer') m.read = true; }); return s.msgs.map(function (m) { return { from: m.from, text: m.text, at: fmt(m.ts, true) }; }); }
+  function findTok(d, t) { return d.subs.find(function (x) { return x.token === t; }); }
+  function findId(d, id) { return d.subs.find(function (x) { return x.trackingId === String(id || '').toUpperCase(); }); }
   function row(s, d) {
     return {
       trackingId: s.trackingId, name: s.name, mobileMasked: mask(s.mobile), marketplace: s.marketplace === 'Other' && s.other ? 'Other: ' + s.other : s.marketplace,
       orderId: s.orderId, submittedAt: fmt(s.ts), photos: s.photos.length, status: s.status, reward: s.reward ? s.reward.status : '',
-      infoPending: s.status === S.VERIFYING && !!s.info, repeatMobile: d.subs.filter(function (o) { return o.mobile === s.mobile; }).length > 1
+      unread: unread(s), infoPending: s.status === S.VERIFYING && !!s.info, repeatMobile: d.subs.filter(function (o) { return o.mobile === s.mobile; }).length > 1
     };
   }
   function record(s, d) {
@@ -115,7 +140,7 @@
       uploads: s.photos.map(function (p) { return { uploadId: p.id, name: p.name, type: p.type, sizeKb: p.kb, uploadedAt: fmt(s.ts, true), driveUrl: '#demo-no-drive' }; }),
       activity: s.hist.slice().reverse().map(function (h) { return { action: h.action, prev: h.prev, next: h.next, at: fmt(h.ts, true), actor: h.actor, note: h.note }; }),
       otherSubmissions: d.subs.filter(function (o) { return o.mobile === s.mobile && o !== s; }).map(function (o) { return { trackingId: o.trackingId, status: o.status, orderId: o.orderId, submittedAt: fmt(o.ts) }; }),
-      cashback: null
+      cashback: cbView(s), messages: thread(s, false), templates: TEMPLATES
     };
   }
   function auth(a) { var t = typeof a === 'string' ? a : a && a.session; return t === SESSION; }
@@ -128,6 +153,14 @@
     reopen: [[S.REJECTED], S.VERIFYING, 'Reopened for verification'],
     allow_resubmit: [[S.REJECTED], S.REJECTED, 'Customer allowed to submit this order again']
   };
+
+  function due(d) {
+    var r = (d.retention || {}).rejectedDays || 0, p = (d.retention || {}).paidDays || 0, now = Date.now();
+    return d.subs.filter(function (s) {
+      var age = (now - (s.updated || s.ts)) / 86400000;
+      return s.photos.length && ((s.status === S.REJECTED && r > 0 && age >= r) || (s.status === S.PAID && p > 0 && age >= p));
+    });
+  }
 
   var API = {
     api_config: function () { return { ok: true, reviewTime: '2-3 days', contact: '', accepting: true, limits: LIMITS }; },
@@ -161,12 +194,15 @@
         feedback: String(a.feedback || '').slice(0, 1000), promo: a.consentPromo === true, reason: '', info: '', notes: '', resubmit: false,
         photos: prods.map(function (f, i) { return { id: 'UPL-' + hex(5).toUpperCase(), name: 'Product_Photo_' + (i + 1) + '.jpg', type: 'Product Photo', kb: f.kb, data: f.data }; })
           .concat(shots.map(function (f) { return { id: 'UPL-' + hex(5).toUpperCase(), name: 'Review_Screenshot.jpg', type: 'Review Screenshot', kb: f.kb, data: f.data }; })),
-        shots: shots.length, hist: [{ action: 'Submission created by customer', prev: '', next: S.RECEIVED, ts: now, actor: 'customer', note: '' }], reward: null
+        shots: shots.length, hist: [{ action: 'Submission created by customer', prev: '', next: S.RECEIVED, ts: now, actor: 'customer', note: '' }], reward: null,
+        msgs: [], extra: 0
       };
       d.subs.unshift(s); save(d); delete drafts[a.draftId];
       return { ok: true, trackingId: s.trackingId, trackUrl: trackUrl(s), reviewTime: '2-3 days' };
     },
-    api_getTracking: function (t) { var s = load().subs.find(function (x) { return x.token === t; }); return s ? { ok: true, data: pub(s) } : err('NOT_FOUND', "We couldn't find a submission with these details."); },
+    api_getTracking: function (t) {
+      var d = load(), s = findTok(d, t); if (!s) return err('NOT_FOUND', "We couldn't find a submission with these details.");
+      s.msgs.forEach(function (m) { if (m.from === 'admin') m.read = true; }); save(d); return { ok: true, data: pub(s) }; },
     api_lookup: function (a) {
       var m = norm(a && a.mobile), id = String(a && a.trackingId || '').toUpperCase();
       var s = load().subs.find(function (x) { return x.trackingId === id && x.mobile === m; });
@@ -190,7 +226,8 @@
       return {
         ok: true, total: d.subs.length, counts: counts, cashbackPaidCount: paid.length,
         cashbackPaidAmount: paid.reduce(function (t, s) { return t + s.reward.amount; }, 0),
-        attention: { oldPending: d.subs.filter(function (s) { return s.status === S.RECEIVED && now - s.ts > 2 * 86400000; }).length, infoWaiting: d.subs.filter(function (s) { return s.status === S.VERIFYING && s.info; }).length, approved: counts[S.APPROVED] },
+        attention: { unread: d.subs.reduce(function (t, s) { return t + unread(s); }, 0),
+          rewardsToPay: d.subs.filter(function (s) { return s.reward && (s.reward.status === 'Approved' || s.reward.status === 'Processing'); }).length, oldPending: d.subs.filter(function (s) { return s.status === S.RECEIVED && now - s.ts > 2 * 86400000; }).length, infoWaiting: d.subs.filter(function (s) { return s.status === S.VERIFYING && s.info; }).length, approved: counts[S.APPROVED] },
         days: days, byMarket: byMarket, recent: d.subs.slice(0, 10).map(function (s) { return row(s, d); }), storage: null
       };
     },
@@ -211,7 +248,8 @@
     adm_getSubmission: function (a) {
       if (!auth(a)) return AUTH;
       var d = load(), s = d.subs.find(function (x) { return x.trackingId === a.trackingId; });
-      return s ? { ok: true, record: record(s, d) } : err('NOT_FOUND', 'This submission no longer exists.');
+      if (!s) return err('NOT_FOUND', 'This submission no longer exists.');
+      var rec = record(s, d); thread(s, true); save(d); return { ok: true, record: rec };
     },
     adm_getPhoto: function (a) {
       if (!auth(a)) return AUTH;
@@ -233,11 +271,190 @@
       if (a.action === 'reject') { s.reason = a.reason; s.info = ''; }
       if (a.action === 'approve') { s.info = ''; s.reason = ''; }
       if (a.action === 'reopen') s.reason = '';
-      if (a.action === 'request_info') s.info = a.message;
+      if (a.action === 'request_info') { s.info = a.message; s.msgs.push({ from: 'admin', text: a.message, ts: Date.now(), read: false }); }
+      if (a.action === 'approve' && !s.reward) s.reward = { status: 'Pending', amount: 50, method: 'UPI', paidOn: 0, ref: '', upi: '', upiName: '', remarks: '', updated: Date.now() };
       if (a.action === 'allow_resubmit') s.resubmit = true;
       s.hist.push({ action: t[2], prev: prev, next: t[1] !== prev ? t[1] : '', ts: Date.now(), actor: 'admin', note: a.reason || a.message || '' });
       save(d);
       return { ok: true, record: record(s, d) };
+    },
+    api_sendMessage: function (a) {
+      var d = load(), s = findTok(d, a && a.token); if (!s) return err('NOT_FOUND', "We couldn't find a submission with these details.");
+      var text = String(a.text || '').trim().slice(0, 500); if (!text) return err('EMPTY', 'Please write a message.');
+      s.msgs.push({ from: 'customer', text: text, ts: Date.now(), read: false }); save(d); return { ok: true, data: pub(s) };
+    },
+    api_uploadExtra: function (a) {
+      var d = load(), s = findTok(d, a && a.token); if (!s) return err('NOT_FOUND', "We couldn't find a submission with these details.");
+      if (s.status !== S.VERIFYING || !s.info) return err('STATE', 'Adding photos is only possible when we ask for more information.');
+      if (s.extra >= 5) return err('LIMIT', 'You have already added the maximum number of photos.');
+      s.extra++;
+      var name = 'Extra_Photo_' + s.extra + '.jpg';
+      s.photos.push({ id: 'UPL-' + hex(5).toUpperCase(), name: name, type: 'Product Photo', kb: Math.round(a.data.length * 0.75 / 1024), data: 'data:' + a.mimeType + ';base64,' + a.data });
+      s.msgs.push({ from: 'customer', text: '[Added a photo: ' + name + ']', ts: Date.now(), read: false });
+      s.updated = Date.now(); save(d); return { ok: true, data: pub(s) };
+    },
+    api_saveUpi: function (a) {
+      var d = load(), s = findTok(d, a && a.token); if (!s) return err('NOT_FOUND', "We couldn't find a submission with these details.");
+      var upi = String(a.upi || '').trim();
+      if (!/^[A-Za-z0-9._-]{2,64}@[A-Za-z][A-Za-z0-9.-]{1,40}$/.test(upi)) return err('UPI', 'Please enter a valid UPI ID, like name@okaxis or 98765xxxxx@ybl.');
+      if (!s.reward || (s.status !== S.APPROVED && s.status !== S.PROCESSING)) return err('STATE', 'You can add payment details after your submission is approved.');
+      if (s.reward.status === 'Paid' || s.reward.status === 'Processing') return err('STATE', 'Your reward is already being sent.');
+      s.reward.upi = upi; s.reward.upiName = String(a.upiName || '').slice(0, 60); s.reward.updated = Date.now();
+      s.hist.push({ action: 'Customer added UPI details', prev: '', next: '', ts: Date.now(), actor: 'customer', note: '' });
+      save(d); return { ok: true, data: pub(s) };
+    },
+    adm_listConversations: function (a) {
+      if (!auth(a)) return AUTH;
+      var q = String(a.q || '').toLowerCase();
+      var rows = load().subs.filter(function (s) { return s.msgs.length && (!q || s.trackingId.toLowerCase().indexOf(q) >= 0 || s.name.toLowerCase().indexOf(q) >= 0); })
+        .map(function (s) { var last = s.msgs[s.msgs.length - 1]; return { trackingId: s.trackingId, name: s.name, status: s.status, last: last.text.slice(0, 90), lastFrom: last.from, at: fmt(last.ts, true), ts: last.ts, unread: unread(s) }; })
+        .sort(function (x, y) { return (y.unread > 0) - (x.unread > 0) || y.ts - x.ts; });
+      return { ok: true, rows: rows, total: rows.length, page: 1, pages: 1 };
+    },
+    adm_getThread: function (a) {
+      if (!auth(a)) return AUTH;
+      var d = load(), s = findId(d, a.trackingId); if (!s) return err('NOT_FOUND', 'This submission no longer exists.');
+      var m = thread(s, true); save(d);
+      return { ok: true, trackingId: s.trackingId, name: s.name, status: s.status, messages: m, templates: TEMPLATES };
+    },
+    adm_sendMessage: function (a) {
+      if (!auth(a)) return AUTH;
+      var d = load(), s = findId(d, a.trackingId); if (!s) return err('NOT_FOUND', 'This submission no longer exists.');
+      var text = String(a.text || '').trim().slice(0, 1000); if (!text) return err('EMPTY', 'Please write a message.');
+      s.msgs.push({ from: 'admin', text: text, ts: Date.now(), read: false }); var m = thread(s, true); save(d); return { ok: true, messages: m };
+    },
+    adm_listCashback: function (a) {
+      if (!auth(a)) return AUTH;
+      var d = load(), q = String(a.q || '').toLowerCase(), f = a.filter || 'All';
+      var all = d.subs.filter(function (s) { return s.reward; });
+      var counts = { All: all.length, Pending: 0, Approved: 0, Processing: 0, Paid: 0 }, toPay = 0, paidTotal = 0, paidMonth = 0, now = new Date();
+      all.forEach(function (s) {
+        var r = s.reward; counts[r.status]++;
+        if (r.status === 'Paid') { paidTotal += r.amount; var p = new Date(r.paidOn); if (p.getMonth() === now.getMonth() && p.getFullYear() === now.getFullYear()) paidMonth += r.amount; }
+        if (r.status === 'Approved' || r.status === 'Processing') toPay += r.amount;
+      });
+      var rows = all.filter(function (s) { return (f === 'All' || s.reward.status === f) && (!q || s.trackingId.toLowerCase().indexOf(q) >= 0 || s.name.toLowerCase().indexOf(q) >= 0 || String(s.reward.upi).toLowerCase().indexOf(q) >= 0 || s.mobile.indexOf(q) >= 0); })
+        .map(function (s) { var v = cbView(s); v.trackingId = s.trackingId; v.name = s.name; v.mobile = s.mobile; v.submissionStatus = s.status; return v; });
+      return { ok: true, counts: counts, total: rows.length, page: 1, pages: 1, totals: { toPay: toPay, paidTotal: paidTotal, paidMonth: paidMonth }, rows: rows };
+    },
+    adm_rewardAction: function (a) {
+      if (!auth(a)) return AUTH;
+      var d = load(), s = findId(d, a.trackingId); if (!s) return err('NOT_FOUND', 'This submission no longer exists.');
+      var r = s.reward; if (!r) return err('STATE', 'Approve the submission first.');
+      if (a.expectedStatus && a.expectedStatus !== r.status) return err('CONFLICT', 'This reward was changed elsewhere.');
+      if (r.status === 'Paid') { if (a.action !== 'save') return err('STATE', 'This reward is already paid.'); r.remarks = a.remarks || ''; save(d); return { ok: true, cashback: cbView(s) }; }
+      var amount = a.amount === undefined || a.amount === '' ? r.amount : Number(a.amount);
+      if (!(amount > 0) || amount > 100000) return err('AMOUNT', 'Enter a reward amount between ₹1 and ₹1,00,000.');
+      var method = a.method || r.method, next = r.status, pd = null;
+      if (a.action === 'approve') { if (r.status !== 'Pending') return err('STATE', 'Reward is already approved.'); next = 'Approved'; }
+      if (a.action === 'processing') { if (r.status !== 'Approved') return err('STATE', 'Approve the reward first.'); next = 'Processing'; }
+      if (a.action === 'paid') {
+        if (r.status !== 'Approved' && r.status !== 'Processing') return err('STATE', 'Approve the reward first.');
+        if (method === 'UPI' && !r.upi) return err('UPI', 'The customer has not added a UPI ID yet. Choose another method or wait.');
+        pd = a.paymentDate ? new Date(a.paymentDate + 'T12:00:00') : new Date();
+        if (isNaN(pd.getTime()) || pd.getTime() > Date.now() + 86400000) return err('DATE', 'Payment date cannot be in the future.');
+        next = 'Paid';
+      }
+      r.amount = amount; r.method = method; r.ref = a.reference || ''; r.remarks = a.remarks || ''; r.updated = Date.now();
+      if (pd) r.paidOn = pd.getTime();
+      if (next !== r.status) {
+        var subTo = next === 'Processing' ? S.PROCESSING : next === 'Paid' ? S.PAID : null;
+        s.hist.push({ action: 'Reward ' + next.toLowerCase() + ' (₹' + amount + ', ' + method + ')', prev: subTo ? s.status : '', next: subTo || '', ts: Date.now(), actor: 'admin', note: r.remarks });
+        if (subTo) s.status = subTo;
+        r.status = next;
+      }
+      save(d); return { ok: true, cashback: cbView(s) };
+    },
+    adm_exportCsv: function (a) {
+      if (!auth(a)) return AUTH;
+      var d = load(), cell = function (v) { v = String(v == null ? '' : v); if (/^[=+\-@]/.test(v)) v = "'" + v; return '"' + v.replace(/"/g, '""') + '"'; };
+      var lines = a.kind === 'cashback'
+        ? [['Tracking ID', 'Reward Amount', 'Payment Method', 'Payment Status', 'Payment Date', 'UPI ID']].concat(d.subs.filter(function (s) { return s.reward; }).map(function (s) { var v = cbView(s); return [s.trackingId, v.amount, v.method, v.status, v.paymentDate, v.upi]; }))
+        : [['Tracking ID', 'Name', 'Mobile', 'Marketplace', 'Order ID', 'Submission Date', 'Status']].concat(d.subs.map(function (s) { return [s.trackingId, s.name, s.mobile, s.marketplace, s.orderId, fmt(s.ts), s.status]; }));
+      return { ok: true, csv: '﻿' + lines.map(function (l) { return l.map(cell).join(','); }).join('\r\n'), fileName: 'triva-demo-' + (a.kind || 'submissions') + '.csv' };
+    },
+    adm_listPhotos: function (a) {
+      if (!auth(a)) return AUTH;
+      var q = String(a.q || '').toLowerCase(), rows = [];
+      load().subs.forEach(function (s) {
+        if (a.marketplace && s.marketplace !== a.marketplace) return;
+        if (a.promoOnly && !s.promo) return;
+        if (q && s.trackingId.toLowerCase().indexOf(q) < 0 && s.orderId.toLowerCase().indexOf(q) < 0) return;
+        s.photos.forEach(function (p) {
+          if (a.kind === 'product' && p.type !== 'Product Photo') return;
+          if (a.kind === 'screenshot' && p.type !== 'Review Screenshot') return;
+          rows.push({ uploadId: p.id, trackingId: s.trackingId, name: p.name, type: p.type, marketplace: s.marketplace, orderId: s.orderId, promo: s.promo, uploadedAt: fmt(s.ts), sizeKb: p.kb, driveUrl: '#demo-no-drive' });
+        });
+      });
+      var page = Math.max(1, a.page || 1), pages = Math.max(1, Math.ceil(rows.length / 48));
+      return { ok: true, total: rows.length, page: page, pages: pages, rows: rows.slice((page - 1) * 48, page * 48) };
+    },
+    adm_deleteImage: function (a) {
+      if (!auth(a)) return AUTH;
+      var d = load(), hit = null;
+      d.subs.forEach(function (s) { s.photos.forEach(function (p, i) { if (p.id === a.uploadId) hit = { s: s, i: i, p: p }; }); });
+      if (!hit) return err('NOT_FOUND', 'Photo not found or already deleted.');
+      hit.s.photos.splice(hit.i, 1);
+      if (hit.p.type === 'Review Screenshot') hit.s.shots = Math.max(0, hit.s.shots - 1);
+      hit.s.hist.push({ action: 'Image deleted: ' + hit.p.name, prev: '', next: '', ts: Date.now(), actor: 'admin', note: 'Permanently deleted' });
+      d.deletions.unshift({ ts: Date.now(), trackingId: hit.s.trackingId, what: 'Image (' + hit.p.name + ')', files: 1, by: 'admin', note: 'deleted' });
+      save(d); return { ok: true, result: 'deleted' };
+    },
+    adm_deleteRecord: function (a) {
+      if (!auth(a)) return AUTH;
+      if (String(a.confirm || '').toUpperCase() !== String(a.trackingId || '').toUpperCase()) return err('CONFIRM', 'Type the Tracking ID exactly to confirm.');
+      var d = load(), s = findId(d, a.trackingId); if (!s) return err('NOT_FOUND', 'This submission no longer exists.');
+      d.subs = d.subs.filter(function (x) { return x !== s; });
+      d.deletions.unshift({ ts: Date.now(), trackingId: s.trackingId, what: 'Complete record', files: s.photos.length, by: 'admin', note: 'deleted' });
+      save(d); return { ok: true, filesDeleted: s.photos.length, mode: 'deleted' };
+    },
+    adm_storage: function (a) {
+      if (!auth(a)) return AUTH;
+      var d = load(), n = 0, kb = 0; d.subs.forEach(function (s) { s.photos.forEach(function (p) { n++; kb += p.kb || 0; }); });
+      d.retention = d.retention || { rejectedDays: 0, paidDays: 0 };
+      return { ok: true, storage: { used: 3.4e9, limit: 16106127360 }, photoCount: n, photoKb: kb, retention: d.retention, dueCount: due(d).length,
+        log: d.deletions.map(function (l) { return { at: fmt(l.ts, true), trackingId: l.trackingId, what: l.what, files: l.files, by: l.by, note: l.note }; }) };
+    },
+    adm_saveRetention: function (a) {
+      if (!auth(a)) return AUTH;
+      var r = parseInt(a.rejectedDays, 10), p = parseInt(a.paidDays, 10);
+      if (isNaN(r) || isNaN(p) || r < 0 || p < 0 || r > 3650 || p > 3650) return err('DAYS', 'Days must be between 0 (off) and 3650.');
+      var d = load(); d.retention = { rejectedDays: r, paidDays: p }; save(d); return { ok: true, dueCount: due(d).length };
+    },
+    adm_runRetention: function (a) {
+      if (!auth(a)) return AUTH;
+      var d = load(), list = due(d);
+      list.forEach(function (s) {
+        d.deletions.unshift({ ts: Date.now(), trackingId: s.trackingId, what: 'Photos (retention rule)', files: s.photos.length, by: 'rule', note: s.status });
+        s.photos = []; s.shots = 0;
+      });
+      save(d); return { ok: true, result: { processed: list.length, remaining: 0 } };
+    },
+    adm_listActivity: function (a) {
+      if (!auth(a)) return AUTH;
+      var q = String(a.q || '').toLowerCase(), rows = [];
+      load().subs.forEach(function (s) { s.hist.forEach(function (h) { rows.push({ ts: h.ts, trackingId: s.trackingId, action: h.action, prev: h.prev, next: h.next, actor: h.actor, note: h.note }); }); });
+      rows = rows.filter(function (r) { return !q || r.trackingId.toLowerCase().indexOf(q) >= 0 || r.action.toLowerCase().indexOf(q) >= 0 || r.actor === q; })
+        .sort(function (x, y) { return y.ts - x.ts; });
+      var page = Math.max(1, a.page || 1), pages = Math.max(1, Math.ceil(rows.length / 50));
+      return { ok: true, total: rows.length, page: page, pages: pages, rows: rows.slice((page - 1) * 50, page * 50).map(function (r) { r.at = fmt(r.ts, true); return r; }) };
+    },
+    adm_getSettings: function (a) {
+      if (!auth(a)) return AUTH;
+      var v = load().settings || {};
+      var spec = [['ACCEPTING_SUBMISSIONS', 'bool', 'Accept new submissions', 'TRUE'], ['REVIEW_TIME_TEXT', 'text', 'Review time shown to customers', '2-3 days'],
+        ['CONTACT_TEXT', 'text', 'Contact line on customer pages', ''], ['REWARD_AMOUNT', 'int', 'Default reward (₹)', '50'],
+        ['MAX_PRODUCT_PHOTOS', 'int', 'Product photos per submission', '5'], ['MAX_SCREENSHOTS', 'int', 'Review screenshots (0 hides it)', '1'],
+        ['MAX_EXTRA_PHOTOS', 'int', 'Extra photos after info request', '5'], ['MAX_SUBMISSIONS_PER_MOBILE_PER_DAY', 'int', 'Submissions per mobile per day', '3'],
+        ['REPLY_TEMPLATES', 'text', 'Quick replies (one per line)', TEMPLATES.join('\n')], ['PUBLIC_URL', 'url', 'Public website address (optional)', '']];
+      var out = {}; spec.forEach(function (x) { out[x[0]] = { type: x[1], label: x[2], value: v[x[0]] != null ? v[x[0]] : x[3] }; });
+      return { ok: true, settings: out };
+    },
+    adm_saveSettings: function (a) {
+      if (!auth(a)) return AUTH;
+      var d = load(); d.settings = d.settings || {};
+      Object.keys(a.values || {}).forEach(function (k) { d.settings[k] = typeof a.values[k] === 'boolean' ? (a.values[k] ? 'TRUE' : 'FALSE') : String(a.values[k]); });
+      save(d); return { ok: true };
     },
     adm_saveNotes: function (a) {
       if (!auth(a)) return AUTH;

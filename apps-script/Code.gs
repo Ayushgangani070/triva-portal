@@ -51,7 +51,7 @@ var HEADERS = {
     'Upload Date', 'MIME Type', 'Size (KB)', 'Status'],
   'Conversations': ['Message ID', 'Tracking ID', 'Sender', 'Message', 'Timestamp', 'Read Status'],
   'Cashback': ['Tracking ID', 'Reward Amount', 'Payment Method', 'Payment Reference',
-    'Payment Status', 'Payment Date', 'UPI ID', 'Remarks', 'Last Updated'],
+    'Payment Status', 'Payment Date', 'UPI ID', 'Remarks', 'Last Updated', 'UPI Name'],
   'Activity Logs': ['Activity ID', 'Tracking ID', 'Admin Action', 'Previous Status',
     'New Status', 'Timestamp', 'Actor', 'Note'],
   'Settings': ['Key', 'Value', 'Description'],
@@ -79,7 +79,11 @@ var DEFAULT_SETTINGS = [
   ['MAX_SUBMISSIONS_PER_MOBILE_PER_DAY', '3', 'Spam guard: submissions allowed per mobile number in 24 hours.'],
   ['DRAFT_EXPIRY_HOURS', '24', 'Unsubmitted uploads older than this are removed by the nightly clean-up.'],
   ['CONTACT_TEXT', '', 'Optional line shown at the bottom of customer pages, e.g. an email address.'],
-  ['REWARD_AMOUNT', '50', 'Default thank-you reward in rupees (used from Phase 4).'],
+  ['REWARD_AMOUNT', '50', 'Default thank-you reward in rupees, filled in when a submission is approved.'],
+  ['MAX_EXTRA_PHOTOS', '5', 'Photos a customer may add later, when you request more information.'],
+  ['RETENTION_REJECTED_DAYS', '0', 'Delete photos of Rejected submissions after this many days (0 = off).'],
+  ['RETENTION_PAID_DAYS', '0', 'Delete photos of Reward Paid submissions after this many days (0 = off).'],
+  ['REPLY_TEMPLATES', 'Thank you! We are checking your photos.\nPlease add a clearer photo of the product.\nYour reward has been sent. Thank you!', 'Quick replies for the admin, one per line.'],
   ['PUBLIC_URL', '', 'Optional. Your website address (e.g. https://trivafeedback.in/). Tracking links use it. Leave empty to detect automatically.']
 ];
 
@@ -423,7 +427,7 @@ function api_getTracking(token) {
     rateLimit_('track_global', 900, 60, MSG.BUSY);
     var c = findCustomerBy_('Token', token);
     if (!c) throw userError_('NOT_FOUND', MSG.NOT_FOUND);
-    return { ok: true, data: publicView_(c) };
+    return { ok: true, data: publicView_(c, true) };
   });
 }
 
@@ -463,7 +467,7 @@ function api_lookup(req) {
  * ===================================================================== */
 
 /** Only fields a customer may see about their own submission. */
-function publicView_(c) {
+function publicView_(c, markRead) {
   var s = getSettingsSafe_();
   var status = c['Status'];
   var trackingId = c['Tracking ID'];
@@ -478,13 +482,27 @@ function publicView_(c) {
   var cb = findRowsBy_(APP.SHEETS.CASHBACK, 'Tracking ID', trackingId)[0];
   if (cb) {
     var ref = String(cb['Payment Reference'] || '');
+    var upi = String(cb['UPI ID'] || '');
     reward = {
       status: cb['Payment Status'] || '',
       amount: cb['Reward Amount'] === '' ? null : Number(cb['Reward Amount']),
       paidOn: cb['Payment Date'] ? fmtDate_(cb['Payment Date'], false) : '',
-      refLast4: ref ? ref.slice(-4) : ''
+      refLast4: ref ? ref.slice(-4) : '',
+      upiMasked: upi ? maskUpi_(upi) : '',
+      canEditUpi: cb['Payment Status'] !== 'Paid' && cb['Payment Status'] !== 'Processing'
     };
   }
+
+  var messages = findRowsBy_(APP.SHEETS.CONVERSATIONS, 'Tracking ID', trackingId)
+    .sort(function (a, b) { return (toTime_(a['Timestamp']) - toTime_(b['Timestamp'])) || (a._row - b._row); });
+  if (markRead) {
+    var conv = getSheet_(APP.SHEETS.CONVERSATIONS);
+    messages.forEach(function (m) {
+      if (m['Sender'] === 'Admin' && m['Read Status'] === 'Unread') conv.getRange(m._row, COL['Conversations']['Read Status']).setValue(txt_('Read'));
+    });
+  }
+  var extraUsed = findRowsBy_(APP.SHEETS.UPLOADS, 'Tracking ID', trackingId)
+    .filter(function (u) { return String(u['File Name']).indexOf('Extra_Photo') === 0; }).length;
 
   var mobile = String(c['Mobile'] || '');
   return {
@@ -500,7 +518,14 @@ function publicView_(c) {
     mobileMasked: mobile ? '••••••' + mobile.slice(-4) : '',
     reward: reward,
     history: history,
-    reviewTime: s.REVIEW_TIME_TEXT
+    reviewTime: s.REVIEW_TIME_TEXT,
+    messages: messages.map(function (m) {
+      return { from: m['Sender'] === 'Admin' ? 'admin' : 'customer', text: m['Message'], at: fmtDate_(m['Timestamp'], true) };
+    }),
+    canReply: true,
+    canAddPhotos: status === APP.STATUS.VERIFYING && !!c['Info Request'] && extraUsed < toInt_(s.MAX_EXTRA_PHOTOS, 5),
+    extraPhotosLeft: Math.max(0, toInt_(s.MAX_EXTRA_PHOTOS, 5) - extraUsed),
+    rewardAmountDefault: toInt_(s.REWARD_AMOUNT, 0)
   };
 }
 
@@ -670,6 +695,7 @@ function cleanupDrafts() {
     if (created < cutoff) { f.setTrashed(true); removed++; }
   }
   Logger.log('cleanupDrafts removed ' + removed + ' expired drafts');
+  try { runRetention_(started); } catch (e) { console.error('retention failed: ' + e); }
   return removed;
 }
 
@@ -986,6 +1012,7 @@ function adm_changePassword(req) {
  * 12. ADMIN DATA  (Phase 2)
  * ===================================================================== */
 
+var UNREAD_CACHE = null;
 var STATUS_LIST = ['Submission Received', 'Under Verification', 'Approved', 'Rejected', 'Reward Processing', 'Reward Paid'];
 
 function readAll_(sheetName) {
@@ -1020,6 +1047,7 @@ function listRow_(c, cb, mobileCount) {
     photos: toInt_(c['Product Photos'], 0) + toInt_(c['Screenshots'], 0),
     status: c['Status'],
     reward: cb ? (cb['Payment Status'] || '') : '',
+    unread: (UNREAD_CACHE && UNREAD_CACHE[c['Tracking ID']]) || 0,
     infoPending: c['Status'] === APP.STATUS.VERIFYING && !!c['Info Request'],
     repeatMobile: (mobileCount[c['Mobile']] || 0) > 1
   };
@@ -1028,6 +1056,7 @@ function listRow_(c, cb, mobileCount) {
 function adm_dashboard(session) {
   return safe_(function () {
     requireAdmin_(session);
+    UNREAD_CACHE = unreadMap_().byId;
     var all = readAll_(APP.SHEETS.CUSTOMERS);
     var cbRows = readAll_(APP.SHEETS.CASHBACK);
     var counts = {};
@@ -1071,7 +1100,11 @@ function adm_dashboard(session) {
       counts: counts,
       cashbackPaidCount: paid.length,
       cashbackPaidAmount: paidAmount,
-      attention: { oldPending: old, infoWaiting: infoWaiting, approved: counts[APP.STATUS.APPROVED] || 0 },
+      attention: {
+        oldPending: old, infoWaiting: infoWaiting, approved: counts[APP.STATUS.APPROVED] || 0,
+        unread: unreadMap_().total,
+        rewardsToPay: cbRows.filter(function (r) { return r['Payment Status'] === 'Approved' || r['Payment Status'] === 'Processing'; }).length
+      },
       days: days,
       byMarket: byMarket,
       recent: recent,
@@ -1088,6 +1121,7 @@ function adm_listSubmissions(req) {
   return safe_(function () {
     req = req || {};
     requireAdmin_(req.session);
+    UNREAD_CACHE = unreadMap_().byId;
     var all = readAll_(APP.SHEETS.CUSTOMERS);
     var cb = cashbackMap_();
     var mobileCount = {};
@@ -1156,6 +1190,7 @@ function adm_getSubmission(req) {
       .map(function (o) { return { trackingId: o['Tracking ID'], status: o['Status'], orderId: o['Order ID'], submittedAt: fmtDate_(o['Submission Date'], false) }; });
 
     var cb = findRowsBy_(APP.SHEETS.CASHBACK, 'Tracking ID', id)[0] || null;
+    var messages = threadFor_(id, true);
 
     return {
       ok: true,
@@ -1179,7 +1214,9 @@ function adm_getSubmission(req) {
         uploads: uploads,
         activity: activity,
         otherSubmissions: others,
-        cashback: cb ? { status: cb['Payment Status'], amount: cb['Reward Amount'], method: cb['Payment Method'] } : null
+        cashback: cb ? cashbackView_(cb) : null,
+        messages: messages,
+        templates: replyTemplates_()
       }
     };
   });
@@ -1255,7 +1292,13 @@ function adm_action(req) {
       set('Status', txt_(spec.to));
       set('Last Updated', now);
       if (req.action === 'reject') { set('Rejection Reason', txt_(reason)); set('Info Request', ''); }
-      if (req.action === 'approve') { set('Info Request', ''); set('Rejection Reason', ''); }
+      if (req.action === 'approve') {
+        set('Info Request', ''); set('Rejection Reason', '');
+        if (!findRowsBy_(APP.SHEETS.CASHBACK, 'Tracking ID', c['Tracking ID'])[0]) {
+          getSheet_(APP.SHEETS.CASHBACK).appendRow([txt_(c['Tracking ID']), toInt_(getSettingsSafe_().REWARD_AMOUNT, 0), txt_('UPI'), '',
+            txt_('Pending'), '', '', '', now, '']);
+        }
+      }
       if (req.action === 'reopen') { set('Rejection Reason', ''); }
       if (req.action === 'request_info') { set('Info Request', txt_(message)); }
       if (req.action === 'allow_resubmit' && String(c['Order Key']).indexOf('#R') < 0) {
@@ -1322,7 +1365,13 @@ function apiFunctions_() {
     api_removePhoto: api_removePhoto, api_submit: api_submit, api_getTracking: api_getTracking, api_lookup: api_lookup,
     adm_status: adm_status, adm_setupPassword: adm_setupPassword, adm_login: adm_login, adm_logout: adm_logout,
     adm_changePassword: adm_changePassword, adm_dashboard: adm_dashboard, adm_listSubmissions: adm_listSubmissions,
-    adm_getSubmission: adm_getSubmission, adm_getPhoto: adm_getPhoto, adm_action: adm_action, adm_saveNotes: adm_saveNotes
+    adm_getSubmission: adm_getSubmission, adm_getPhoto: adm_getPhoto, adm_action: adm_action, adm_saveNotes: adm_saveNotes,
+    api_sendMessage: api_sendMessage, api_uploadExtra: api_uploadExtra, api_saveUpi: api_saveUpi,
+    adm_listConversations: adm_listConversations, adm_getThread: adm_getThread, adm_sendMessage: adm_sendMessage,
+    adm_listCashback: adm_listCashback, adm_rewardAction: adm_rewardAction, adm_exportCsv: adm_exportCsv,
+    adm_listPhotos: adm_listPhotos, adm_deleteImage: adm_deleteImage, adm_deleteRecord: adm_deleteRecord,
+    adm_storage: adm_storage, adm_saveRetention: adm_saveRetention, adm_runRetention: adm_runRetention,
+    adm_listActivity: adm_listActivity, adm_getSettings: adm_getSettings, adm_saveSettings: adm_saveSettings
   };
 }
 
@@ -1350,4 +1399,702 @@ function doPost(e) {
     out = { ok: false, code: 'BAD_REQUEST', message: MSG.SERVER };
   }
   return ContentService.createTextOutput(JSON.stringify(out)).setMimeType(ContentService.MimeType.JSON);
+}
+
+/* =====================================================================
+ * 14. MESSAGES  (Phase 3)
+ *  Conversations sheet: Sender = Admin | Customer.
+ *  Read Status = Unread until the other side opens the conversation.
+ * ===================================================================== */
+
+function threadFor_(trackingId, markCustomerRead) {
+  var rows = findRowsBy_(APP.SHEETS.CONVERSATIONS, 'Tracking ID', trackingId)
+    .sort(function (a, b) { return (toTime_(a['Timestamp']) - toTime_(b['Timestamp'])) || (a._row - b._row); });
+  if (markCustomerRead) {
+    var sh = getSheet_(APP.SHEETS.CONVERSATIONS);
+    rows.forEach(function (m) {
+      if (m['Sender'] === 'Customer' && m['Read Status'] === 'Unread') {
+        sh.getRange(m._row, COL['Conversations']['Read Status']).setValue(txt_('Read'));
+      }
+    });
+  }
+  return rows.map(function (m) {
+    return { from: m['Sender'] === 'Admin' ? 'admin' : 'customer', text: m['Message'], at: fmtDate_(m['Timestamp'], true),
+      read: m['Read Status'] === 'Read' || (markCustomerRead && m['Sender'] === 'Customer') };
+  });
+}
+
+/** Unread customer messages: { total, byId: { 'TRV-…': n } } */
+function unreadMap_() {
+  var out = { total: 0, byId: {} };
+  readAll_(APP.SHEETS.CONVERSATIONS).forEach(function (m) {
+    if (m['Sender'] === 'Customer' && m['Read Status'] === 'Unread') {
+      out.total++;
+      out.byId[m['Tracking ID']] = (out.byId[m['Tracking ID']] || 0) + 1;
+    }
+  });
+  return out;
+}
+
+function replyTemplates_() {
+  return String(getSettingsSafe_().REPLY_TEMPLATES || '').split(/\n|\\n/)
+    .map(function (t) { return t.trim(); }).filter(Boolean).slice(0, 12);
+}
+
+function addMessage_(trackingId, sender, text) {
+  getSheet_(APP.SHEETS.CONVERSATIONS).appendRow([
+    txt_('MSG-' + uuidHex_().slice(0, 10).toUpperCase()), txt_(trackingId), txt_(sender), txt_(text), new Date(), txt_('Unread')
+  ]);
+}
+
+/** Customer reply from the tracking page. req = { token, text } */
+function api_sendMessage(req) {
+  return safe_(function () {
+    req = req || {};
+    if (!isToken_(req.token)) throw userError_('NOT_FOUND', MSG.NOT_FOUND);
+    var text = cleanText_(req.text, 500);
+    if (!text) throw userError_('EMPTY', 'Please write a message.');
+    rateLimit_('msg_' + req.token, 20, 3600, 'You have sent many messages. Please wait a while.');
+    var c = findCustomerBy_('Token', req.token);
+    if (!c) throw userError_('NOT_FOUND', MSG.NOT_FOUND);
+    addMessage_(c['Tracking ID'], 'Customer', text);
+    return { ok: true, data: publicView_(c, true) };
+  });
+}
+
+/** Extra photo after "Request additional information". req = { token, mimeType, data } */
+function api_uploadExtra(req) {
+  return safe_(function () {
+    req = req || {};
+    if (!isToken_(req.token)) throw userError_('NOT_FOUND', MSG.NOT_FOUND);
+    var s = getSettings_();
+    var mime = String(req.mimeType || '').toLowerCase();
+    if (APP.ALLOWED_MIME.indexOf(mime) < 0) throw userError_('TYPE', 'Please choose a JPG, PNG or WEBP photo.');
+    var maxBytes = toInt_(s.MAX_UPLOAD_KB, 2500) * 1024;
+    if (typeof req.data !== 'string' || !req.data || req.data.length > Math.ceil(maxBytes * 4 / 3) + 8) {
+      throw userError_('SIZE', 'This photo is too large. Please choose a smaller one.');
+    }
+    var bytes;
+    try { bytes = Utilities.base64Decode(req.data); } catch (e) { throw userError_('TYPE', 'This file could not be read.'); }
+    if (bytes.length > maxBytes) throw userError_('SIZE', 'This photo is too large. Please choose a smaller one.');
+    if (!magicMatches_(bytes, mime)) throw userError_('TYPE', 'This file is not a valid photo.');
+    rateLimit_('extra_' + req.token, 15, 3600, 'Too many uploads. Please wait a while.');
+
+    var lock = LockService.getScriptLock();
+    if (!lock.tryLock(20000)) throw userError_('BUSY', MSG.BUSY);
+    var c, name;
+    try {
+      c = findCustomerBy_('Token', req.token);
+      if (!c) throw userError_('NOT_FOUND', MSG.NOT_FOUND);
+      if (c['Status'] !== APP.STATUS.VERIFYING || !c['Info Request']) {
+        throw userError_('STATE', 'Adding photos is only possible when we ask for more information.');
+      }
+      var uploads = findRowsBy_(APP.SHEETS.UPLOADS, 'Tracking ID', c['Tracking ID']);
+      var used = uploads.filter(function (u) { return String(u['File Name']).indexOf('Extra_Photo') === 0; }).length;
+      if (used >= toInt_(s.MAX_EXTRA_PHOTOS, 5)) throw userError_('LIMIT', 'You have already added the maximum number of photos.');
+      var folder = getTrvFolder_(c, uploads);
+      name = 'Extra_Photo_' + (used + 1) + '.' + extFor_(mime);
+      var file = folder.createFile(Utilities.newBlob(bytes, mime, name));
+      var now = new Date();
+      getSheet_(APP.SHEETS.UPLOADS).appendRow([
+        txt_('UPL-' + uuidHex_().slice(0, 10).toUpperCase()), txt_(c['Tracking ID']), txt_(file.getId()), txt_(name),
+        txt_(APP.KINDS.product), now, txt_(mime), Math.round(bytes.length / 1024), txt_('Active')
+      ]);
+      var sh = getSheet_(APP.SHEETS.CUSTOMERS);
+      sh.getRange(c._row, COL['Customers']['Product Photos']).setValue(toInt_(c['Product Photos'], 0) + 1);
+      sh.getRange(c._row, COL['Customers']['Last Updated']).setValue(now);
+      addMessage_(c['Tracking ID'], 'Customer', '[Added a photo: ' + name + ']');
+    } finally {
+      lock.releaseLock();
+    }
+    return { ok: true, data: publicView_(findCustomerBy_('Token', req.token), true) };
+  });
+}
+
+function getTrvFolder_(c, uploads) {
+  for (var i = 0; i < uploads.length; i++) {
+    if (uploads[i]['Status'] === 'Deleted') continue;
+    try {
+      var parents = DriveApp.getFileById(uploads[i]['Drive File ID']).getParents();
+      if (parents.hasNext()) return parents.next();
+    } catch (e) { /* try next */ }
+  }
+  var month = getMonthFolder_(c['Submission Date'] instanceof Date ? c['Submission Date'] : new Date());
+  var it = month.getFoldersByName(c['Tracking ID']);
+  return it.hasNext() ? it.next() : month.createFolder(c['Tracking ID']);
+}
+
+/** Admin inbox: one row per conversation, newest first. req = { session, q, page } */
+function adm_listConversations(req) {
+  return safe_(function () {
+    req = req || {};
+    requireAdmin_(req.session);
+    var byId = {};
+    readAll_(APP.SHEETS.CONVERSATIONS).forEach(function (m) {
+      var id = m['Tracking ID'];
+      var t = toTime_(m['Timestamp']);
+      var g = byId[id] || (byId[id] = { trackingId: id, last: '', lastFrom: '', ts: 0, unread: 0, count: 0 });
+      g.count++;
+      if (m['Sender'] === 'Customer' && m['Read Status'] === 'Unread') g.unread++;
+      if (t >= g.ts) { g.ts = t; g.last = m['Message']; g.lastFrom = m['Sender']; }
+    });
+    var names = {};
+    readAll_(APP.SHEETS.CUSTOMERS).forEach(function (c) { names[c['Tracking ID']] = { name: c['Name'], status: c['Status'] }; });
+    var q = String(req.q || '').trim().toLowerCase();
+    var rows = Object.keys(byId).map(function (k) { return byId[k]; })
+      .filter(function (g) { return names[g.trackingId]; })
+      .filter(function (g) { return !q || g.trackingId.toLowerCase().indexOf(q) >= 0 || String(names[g.trackingId].name).toLowerCase().indexOf(q) >= 0; })
+      .sort(function (a, b) { return (b.unread > 0) - (a.unread > 0) || b.ts - a.ts; });
+    var size = 50, pages = Math.max(1, Math.ceil(rows.length / size));
+    var page = Math.min(Math.max(1, toInt_(req.page, 1)), pages);
+    return {
+      ok: true, total: rows.length, page: page, pages: pages,
+      rows: rows.slice((page - 1) * size, page * size).map(function (g) {
+        return { trackingId: g.trackingId, name: names[g.trackingId].name || '', status: names[g.trackingId].status,
+          last: String(g.last).slice(0, 90), lastFrom: g.lastFrom === 'Admin' ? 'admin' : 'customer',
+          at: fmtDate_(new Date(g.ts), true), unread: g.unread };
+      })
+    };
+  });
+}
+
+function adm_getThread(req) {
+  return safe_(function () {
+    req = req || {};
+    requireAdmin_(req.session);
+    var c = findCustomerBy_('Tracking ID', String(req.trackingId || '').toUpperCase());
+    if (!c) throw userError_('NOT_FOUND', 'This submission no longer exists.');
+    return { ok: true, trackingId: c['Tracking ID'], name: c['Name'], status: c['Status'],
+      messages: threadFor_(c['Tracking ID'], true), templates: replyTemplates_() };
+  });
+}
+
+function adm_sendMessage(req) {
+  return safe_(function () {
+    req = req || {};
+    requireAdmin_(req.session);
+    var text = cleanText_(req.text, 1000);
+    if (!text) throw userError_('EMPTY', 'Please write a message.');
+    var c = findCustomerBy_('Tracking ID', String(req.trackingId || '').toUpperCase());
+    if (!c) throw userError_('NOT_FOUND', 'This submission no longer exists.');
+    addMessage_(c['Tracking ID'], 'Admin', text);
+    return { ok: true, messages: threadFor_(c['Tracking ID'], true) };
+  });
+}
+
+/* =====================================================================
+ * 15. CASHBACK  (Phase 4)  – manual rewards, no money is moved by the app.
+ *  Payment Status: Pending -> Approved -> Processing -> Paid
+ * ===================================================================== */
+
+function maskUpi_(u) {
+  u = String(u || '');
+  var at = u.indexOf('@');
+  if (at < 1) return u ? '••••' : '';
+  return u.slice(0, Math.min(2, at)) + '••••' + u.slice(at);
+}
+
+function cashbackView_(cb) {
+  return {
+    status: cb['Payment Status'], amount: cb['Reward Amount'] === '' ? null : Number(cb['Reward Amount']),
+    method: cb['Payment Method'], reference: cb['Payment Reference'],
+    paymentDate: cb['Payment Date'] ? Utilities.formatDate(new Date(cb['Payment Date']), APP.TIMEZONE, 'yyyy-MM-dd') : '',
+    paidOn: cb['Payment Date'] ? fmtDate_(cb['Payment Date'], false) : '',
+    upi: cb['UPI ID'], upiName: cb['UPI Name'], remarks: cb['Remarks'], updated: fmtDate_(cb['Last Updated'], true)
+  };
+}
+
+/** Customer gives UPI ID after approval. req = { token, upi, upiName } */
+function api_saveUpi(req) {
+  return safe_(function () {
+    req = req || {};
+    if (!isToken_(req.token)) throw userError_('NOT_FOUND', MSG.NOT_FOUND);
+    var upi = String(req.upi || '').trim();
+    if (!/^[A-Za-z0-9._-]{2,64}@[A-Za-z][A-Za-z0-9.-]{1,40}$/.test(upi)) {
+      throw userError_('UPI', 'Please enter a valid UPI ID, like name@okaxis or 98765xxxxx@ybl.');
+    }
+    var upiName = cleanText_(req.upiName, 60);
+    rateLimit_('upi_' + req.token, 10, 3600, MSG.TOO_MANY);
+    var lock = LockService.getScriptLock();
+    if (!lock.tryLock(20000)) throw userError_('BUSY', MSG.BUSY);
+    try {
+      var c = findCustomerBy_('Token', req.token);
+      if (!c) throw userError_('NOT_FOUND', MSG.NOT_FOUND);
+      var cb = findRowsBy_(APP.SHEETS.CASHBACK, 'Tracking ID', c['Tracking ID'])[0];
+      if (!cb || (c['Status'] !== APP.STATUS.APPROVED && c['Status'] !== APP.STATUS.PROCESSING)) {
+        throw userError_('STATE', 'You can add payment details after your submission is approved.');
+      }
+      if (cb['Payment Status'] === 'Paid' || cb['Payment Status'] === 'Processing') {
+        throw userError_('STATE', 'Your reward is already being sent. Message us if something is wrong.');
+      }
+      var sh = getSheet_(APP.SHEETS.CASHBACK);
+      sh.getRange(cb._row, COL['Cashback']['UPI ID']).setValue(txt_(upi));
+      sh.getRange(cb._row, COL['Cashback']['UPI Name']).setValue(txt_(upiName));
+      sh.getRange(cb._row, COL['Cashback']['Last Updated']).setValue(new Date());
+      logActivity_(c['Tracking ID'], 'Customer added UPI details', '', '', 'customer', '');
+    } finally {
+      lock.releaseLock();
+    }
+    return { ok: true, data: publicView_(findCustomerBy_('Token', req.token), false) };
+  });
+}
+
+/** req = { session, filter: 'Pending'|'Approved'|'Processing'|'Paid'|'All', q, page } */
+function adm_listCashback(req) {
+  return safe_(function () {
+    req = req || {};
+    requireAdmin_(req.session);
+    var customers = {};
+    readAll_(APP.SHEETS.CUSTOMERS).forEach(function (c) { customers[c['Tracking ID']] = c; });
+    var all = readAll_(APP.SHEETS.CASHBACK).filter(function (r) { return customers[r['Tracking ID']]; });
+    var counts = { All: all.length, Pending: 0, Approved: 0, Processing: 0, Paid: 0 };
+    var monthKey = Utilities.formatDate(new Date(), APP.TIMEZONE, 'yyyy-MM');
+    var paidMonth = 0, paidTotal = 0, toPay = 0;
+    all.forEach(function (r) {
+      counts[r['Payment Status']] = (counts[r['Payment Status']] || 0) + 1;
+      var amt = Number(r['Reward Amount']) || 0;
+      if (r['Payment Status'] === 'Paid') {
+        paidTotal += amt;
+        if (r['Payment Date'] && Utilities.formatDate(new Date(r['Payment Date']), APP.TIMEZONE, 'yyyy-MM') === monthKey) paidMonth += amt;
+      }
+      if (r['Payment Status'] === 'Approved' || r['Payment Status'] === 'Processing') toPay += amt;
+    });
+    var filter = String(req.filter || 'All');
+    var q = String(req.q || '').trim().toLowerCase();
+    var rows = all.filter(function (r) {
+      if (filter !== 'All' && r['Payment Status'] !== filter) return false;
+      if (!q) return true;
+      var c = customers[r['Tracking ID']];
+      return r['Tracking ID'].toLowerCase().indexOf(q) >= 0 || String(c['Name']).toLowerCase().indexOf(q) >= 0 ||
+        String(r['UPI ID']).toLowerCase().indexOf(q) >= 0 || String(c['Mobile']).indexOf(q) >= 0;
+    }).sort(function (a, b) { return toTime_(b['Last Updated']) - toTime_(a['Last Updated']) || b._row - a._row; });
+    var size = 50, pages = Math.max(1, Math.ceil(rows.length / size));
+    var page = Math.min(Math.max(1, toInt_(req.page, 1)), pages);
+    return {
+      ok: true, counts: counts, total: rows.length, page: page, pages: pages,
+      totals: { paidMonth: paidMonth, paidTotal: paidTotal, toPay: toPay },
+      rows: rows.slice((page - 1) * size, page * size).map(function (r) {
+        var c = customers[r['Tracking ID']];
+        var v = cashbackView_(r);
+        v.trackingId = r['Tracking ID'];
+        v.name = c['Name'];
+        v.mobile = c['Mobile'];
+        v.submissionStatus = c['Status'];
+        return v;
+      })
+    };
+  });
+}
+
+/**
+ * req = { session, trackingId, action: 'save'|'approve'|'processing'|'paid',
+ *         amount, method, reference, paymentDate (yyyy-MM-dd), remarks }
+ */
+function adm_rewardAction(req) {
+  return safe_(function () {
+    req = req || {};
+    requireAdmin_(req.session);
+    var action = String(req.action || '');
+    if (['save', 'approve', 'processing', 'paid'].indexOf(action) < 0) throw userError_('ACTION', 'Unknown action.');
+    var lock = LockService.getScriptLock();
+    if (!lock.tryLock(20000)) throw userError_('BUSY', MSG.BUSY);
+    try {
+      var c = findCustomerBy_('Tracking ID', String(req.trackingId || '').toUpperCase());
+      if (!c) throw userError_('NOT_FOUND', 'This submission no longer exists.');
+      var cb = findRowsBy_(APP.SHEETS.CASHBACK, 'Tracking ID', c['Tracking ID'])[0];
+      if (!cb) throw userError_('STATE', 'Approve the submission first. A reward record is created on approval.');
+      var cur = cb['Payment Status'];
+      if (req.expectedStatus && req.expectedStatus !== cur) throw userError_('CONFLICT', 'This reward was changed elsewhere. The page has been refreshed.');
+      var sh = getSheet_(APP.SHEETS.CASHBACK);
+      var set = function (col, v) { sh.getRange(cb._row, COL['Cashback'][col]).setValue(v); };
+      var now = new Date();
+
+      var methods = ['UPI', 'Bank transfer', 'Marketplace coupon', 'Other'];
+      var method = req.method === undefined ? cb['Payment Method'] : String(req.method);
+      if (methods.indexOf(method) < 0) throw userError_('METHOD', 'Choose a payment method.');
+      var reference = req.reference === undefined ? cb['Payment Reference'] : cleanText_(req.reference, 60);
+      var remarks = req.remarks === undefined ? cb['Remarks'] : cleanText_(req.remarks, 300);
+
+      if (cur === 'Paid') {
+        if (action !== 'save') throw userError_('STATE', 'This reward is already paid.');
+        set('Remarks', txt_(remarks)); set('Last Updated', now);
+      } else {
+        var amount = req.amount === undefined || req.amount === '' ? Number(cb['Reward Amount']) : Number(req.amount);
+        if (!(amount > 0) || amount > 100000 || Math.round(amount * 100) !== amount * 100) {
+          throw userError_('AMOUNT', 'Enter a reward amount between ₹1 and ₹1,00,000.');
+        }
+        var next = cur;
+        if (action === 'approve') { if (cur !== 'Pending') throw userError_('STATE', 'Reward is already approved.'); next = 'Approved'; }
+        if (action === 'processing') { if (cur !== 'Approved') throw userError_('STATE', 'Approve the reward first.'); next = 'Processing'; }
+        if (action === 'paid') {
+          if (cur !== 'Approved' && cur !== 'Processing') throw userError_('STATE', 'Approve the reward first.');
+          if (method === 'UPI' && !cb['UPI ID']) throw userError_('UPI', 'The customer has not added a UPI ID yet. Choose another method or wait.');
+          next = 'Paid';
+        }
+        var pd = null;
+        if (action === 'paid') {
+          pd = /^\d{4}-\d{2}-\d{2}$/.test(String(req.paymentDate || '')) ? new Date(req.paymentDate + 'T12:00:00+05:30') : now;
+          if (isNaN(pd.getTime()) || pd.getTime() > now.getTime() + 86400000) throw userError_('DATE', 'Payment date cannot be in the future.');
+        }
+        // All checks passed: write.
+        set('Reward Amount', amount); set('Payment Method', txt_(method)); set('Payment Reference', txt_(reference));
+        set('Remarks', txt_(remarks)); set('Payment Status', txt_(next)); set('Last Updated', now);
+        if (pd) set('Payment Date', pd);
+        var subTo = action === 'processing' ? APP.STATUS.PROCESSING : action === 'paid' ? APP.STATUS.PAID : null;
+        if (subTo && c['Status'] !== subTo) {
+          var cs = getSheet_(APP.SHEETS.CUSTOMERS);
+          cs.getRange(c._row, COL['Customers']['Status']).setValue(txt_(subTo));
+          cs.getRange(c._row, COL['Customers']['Last Updated']).setValue(now);
+        }
+        if (next !== cur) {
+          logActivity_(c['Tracking ID'], 'Reward ' + next.toLowerCase() + ' (₹' + amount + ', ' + method + ')',
+            subTo ? c['Status'] : '', subTo || '', 'admin', remarks);
+        }
+      }
+      SpreadsheetApp.flush();
+    } finally {
+      lock.releaseLock();
+    }
+    var fresh = findRowsBy_(APP.SHEETS.CASHBACK, 'Tracking ID', c['Tracking ID'])[0];
+    return { ok: true, cashback: cashbackView_(fresh) };
+  });
+}
+
+/** CSV download. req = { session, kind: 'submissions'|'cashback' } */
+function adm_exportCsv(req) {
+  return safe_(function () {
+    req = req || {};
+    requireAdmin_(req.session);
+    var cell = function (v) {
+      if (v instanceof Date) v = Utilities.formatDate(v, APP.TIMEZONE, 'yyyy-MM-dd HH:mm');
+      v = String(v == null ? '' : v);
+      if (/^[=+\-@\t\r]/.test(v)) v = "'" + v;
+      return '"' + v.replace(/"/g, '""') + '"';
+    };
+    var lines;
+    if (req.kind === 'cashback') {
+      var cols = ['Tracking ID', 'Reward Amount', 'Payment Method', 'Payment Reference', 'Payment Status', 'Payment Date', 'UPI ID', 'UPI Name', 'Remarks', 'Last Updated'];
+      lines = [cols.map(cell).join(',')].concat(readAll_(APP.SHEETS.CASHBACK).map(function (r) {
+        return cols.map(function (k) { return cell(r[k]); }).join(',');
+      }));
+    } else {
+      var cols2 = ['Tracking ID', 'Name', 'Mobile', 'Marketplace', 'Marketplace Other', 'Order ID', 'Submission Date', 'Status',
+        'Product Photos', 'Screenshots', 'Promo Consent', 'Feedback', 'Rejection Reason', 'Last Updated'];
+      lines = [cols2.map(cell).join(',')].concat(readAll_(APP.SHEETS.CUSTOMERS).map(function (r) {
+        return cols2.map(function (k) { return cell(r[k]); }).join(',');
+      }));
+    }
+    return { ok: true, csv: '﻿' + lines.join('\r\n'),
+      fileName: 'triva-' + (req.kind === 'cashback' ? 'cashback' : 'submissions') + '-' + Utilities.formatDate(new Date(), APP.TIMEZONE, 'yyyy-MM-dd') + '.csv' };
+  });
+}
+
+/* =====================================================================
+ * 16. GALLERY, DELETION, RETENTION, ACTIVITY, SETTINGS  (Phase 5)
+ * ===================================================================== */
+
+/** req = { session, q, marketplace, kind: ''|'product'|'screenshot', promoOnly, page } – 48 per page */
+function adm_listPhotos(req) {
+  return safe_(function () {
+    req = req || {};
+    requireAdmin_(req.session);
+    var customers = {};
+    readAll_(APP.SHEETS.CUSTOMERS).forEach(function (c) { customers[c['Tracking ID']] = c; });
+    var q = String(req.q || '').trim().toLowerCase();
+    var rows = readAll_(APP.SHEETS.UPLOADS).filter(function (u) {
+      var c = customers[u['Tracking ID']];
+      if (!c || u['Status'] === 'Deleted') return false;
+      if (req.marketplace && c['Marketplace'] !== req.marketplace) return false;
+      if (req.kind === 'product' && u['File Type'] !== APP.KINDS.product) return false;
+      if (req.kind === 'screenshot' && u['File Type'] !== APP.KINDS.screenshot) return false;
+      if (req.promoOnly && c['Promo Consent'] !== 'Yes') return false;
+      if (q && u['Tracking ID'].toLowerCase().indexOf(q) < 0 && String(c['Order ID']).toLowerCase().indexOf(q) < 0) return false;
+      return true;
+    }).sort(function (a, b) { return toTime_(b['Upload Date']) - toTime_(a['Upload Date']) || b._row - a._row; });
+    var size = 48, pages = Math.max(1, Math.ceil(rows.length / size));
+    var page = Math.min(Math.max(1, toInt_(req.page, 1)), pages);
+    return {
+      ok: true, total: rows.length, page: page, pages: pages,
+      rows: rows.slice((page - 1) * size, page * size).map(function (u) {
+        var c = customers[u['Tracking ID']];
+        return { uploadId: u['Upload ID'], trackingId: u['Tracking ID'], name: u['File Name'], type: u['File Type'],
+          marketplace: c['Marketplace'], orderId: c['Order ID'], promo: c['Promo Consent'] === 'Yes',
+          uploadedAt: fmtDate_(u['Upload Date'], false), sizeKb: u['Size (KB)'],
+          driveUrl: 'https://drive.google.com/file/d/' + u['Drive File ID'] + '/view' };
+      })
+    };
+  });
+}
+
+/**
+ * Permanently deletes a Drive file or folder with the Drive API (not just Trash).
+ * Falls back to moving it to Trash if the API call is not possible.
+ * Returns 'deleted' | 'trashed' | 'missing'.
+ */
+function driveDeleteForever_(id, isFolder) {
+  if (!id) return 'missing';
+  try {
+    var res = UrlFetchApp.fetch('https://www.googleapis.com/drive/v3/files/' + encodeURIComponent(id), {
+      method: 'delete', headers: { Authorization: 'Bearer ' + ScriptApp.getOAuthToken() }, muteHttpExceptions: true
+    });
+    var code = res.getResponseCode();
+    if (code === 204 || code === 200) return 'deleted';
+    if (code === 404) return 'missing';
+  } catch (e) { /* fall back to trash */ }
+  try {
+    (isFolder ? DriveApp.getFolderById(id) : DriveApp.getFileById(id)).setTrashed(true);
+    return 'trashed';
+  } catch (e2) { return 'missing'; }
+}
+
+function logDeletion_(trackingId, what, files, by, note) {
+  getSheet_(APP.SHEETS.DELETIONS).appendRow([
+    txt_('DEL-' + uuidHex_().slice(0, 10).toUpperCase()), new Date(), txt_(trackingId), txt_(what), files, txt_(by), txt_(note || '')
+  ]);
+}
+
+function deleteUpload_(u, c) {
+  var result = driveDeleteForever_(u['Drive File ID'], false);
+  getSheet_(APP.SHEETS.UPLOADS).getRange(u._row, COL['Uploads']['Status']).setValue(txt_('Deleted'));
+  CacheService.getScriptCache().remove('thumb_' + u['Upload ID']);
+  if (c) {
+    var col = u['File Type'] === APP.KINDS.screenshot ? 'Screenshots' : 'Product Photos';
+    var sh = getSheet_(APP.SHEETS.CUSTOMERS);
+    var cur = toInt_(sh.getRange(c._row, COL['Customers'][col]).getValues()[0][0], 0);
+    sh.getRange(c._row, COL['Customers'][col]).setValue(Math.max(0, cur - 1));
+  }
+  return result;
+}
+
+/** req = { session, uploadId } */
+function adm_deleteImage(req) {
+  return safe_(function () {
+    req = req || {};
+    requireAdmin_(req.session);
+    var lock = LockService.getScriptLock();
+    if (!lock.tryLock(20000)) throw userError_('BUSY', MSG.BUSY);
+    var result, u;
+    try {
+      u = findRowsBy_(APP.SHEETS.UPLOADS, 'Upload ID', String(req.uploadId || ''))[0];
+      if (!u || u['Status'] === 'Deleted') throw userError_('NOT_FOUND', 'Photo not found or already deleted.');
+      var c = findCustomerBy_('Tracking ID', u['Tracking ID']);
+      result = deleteUpload_(u, c);
+      logDeletion_(u['Tracking ID'], 'Image (' + u['File Name'] + ')', 1, 'admin', result);
+      logActivity_(u['Tracking ID'], 'Image deleted: ' + u['File Name'], '', '', 'admin', result === 'deleted' ? 'Permanently deleted' : 'Moved to Drive trash');
+    } finally {
+      lock.releaseLock();
+    }
+    return { ok: true, result: result };
+  });
+}
+
+function deleteRowsWhere_(sheetName, field, value) {
+  var sh = getSheet_(sheetName);
+  var rows = findRowsBy_(sheetName, field, value).map(function (r) { return r._row; }).sort(function (a, b) { return b - a; });
+  rows.forEach(function (r) { sh.deleteRow(r); });
+  return rows.length;
+}
+
+/** Deletes photos, folder and every row for one submission. req = { session, trackingId, confirm } */
+function adm_deleteRecord(req) {
+  return safe_(function () {
+    req = req || {};
+    requireAdmin_(req.session);
+    var id = String(req.trackingId || '').toUpperCase();
+    if (String(req.confirm || '').trim().toUpperCase() !== id) throw userError_('CONFIRM', 'Type the Tracking ID exactly to confirm.');
+    var lock = LockService.getScriptLock();
+    if (!lock.tryLock(25000)) throw userError_('BUSY', MSG.BUSY);
+    var files = 0, mode = 'deleted';
+    try {
+      var c = findCustomerBy_('Tracking ID', id);
+      if (!c) throw userError_('NOT_FOUND', 'This submission no longer exists.');
+      var uploads = findRowsBy_(APP.SHEETS.UPLOADS, 'Tracking ID', id);
+      var folder = null;
+      try { folder = getTrvFolder_(c, uploads); } catch (e) { folder = null; }
+      uploads.forEach(function (u) {
+        if (u['Status'] === 'Deleted') return;
+        var r = driveDeleteForever_(u['Drive File ID'], false);
+        if (r === 'trashed') mode = 'trashed';
+        CacheService.getScriptCache().remove('thumb_' + u['Upload ID']);
+        files++;
+      });
+      if (folder) driveDeleteForever_(folder.getId(), true);
+      [APP.SHEETS.UPLOADS, APP.SHEETS.CONVERSATIONS, APP.SHEETS.CASHBACK, APP.SHEETS.ACTIVITY].forEach(function (n) {
+        deleteRowsWhere_(n, 'Tracking ID', id);
+      });
+      deleteRowsWhere_(APP.SHEETS.CUSTOMERS, 'Tracking ID', id);
+      logDeletion_(id, 'Complete record', files, 'admin', mode);
+      SpreadsheetApp.flush();
+    } finally {
+      lock.releaseLock();
+    }
+    return { ok: true, filesDeleted: files, mode: mode };
+  });
+}
+
+function retentionDue_() {
+  var s = getSettingsSafe_();
+  var rej = toInt_(s.RETENTION_REJECTED_DAYS, 0), paid = toInt_(s.RETENTION_PAID_DAYS, 0);
+  var now = Date.now();
+  return readAll_(APP.SHEETS.CUSTOMERS).filter(function (c) {
+    var photos = toInt_(c['Product Photos'], 0) + toInt_(c['Screenshots'], 0);
+    if (!photos) return false;
+    var age = (now - toTime_(c['Last Updated'] || c['Submission Date'])) / 86400000;
+    return (c['Status'] === APP.STATUS.REJECTED && rej > 0 && age >= rej) ||
+      (c['Status'] === APP.STATUS.PAID && paid > 0 && age >= paid);
+  });
+}
+
+/** Deletes photos (not records) that passed the retention period. Runs nightly and on demand. */
+function runRetention_(startedAt) {
+  startedAt = startedAt || Date.now();
+  var due = retentionDue_();
+  var done = 0;
+  for (var i = 0; i < due.length && Date.now() - startedAt < 4.5 * 60 * 1000 && done < 40; i++) {
+    var c = due[i];
+    var n = 0;
+    findRowsBy_(APP.SHEETS.UPLOADS, 'Tracking ID', c['Tracking ID']).forEach(function (u) {
+      if (u['Status'] === 'Deleted') return;
+      deleteUpload_(u, findCustomerBy_('Tracking ID', c['Tracking ID']));
+      n++;
+    });
+    if (n) {
+      logDeletion_(c['Tracking ID'], 'Photos (retention rule)', n, 'rule', c['Status']);
+      logActivity_(c['Tracking ID'], 'Photos deleted by retention rule', '', '', 'rule', n + ' file(s)');
+    }
+    done++;
+  }
+  return { processed: done, remaining: Math.max(0, due.length - done) };
+}
+
+function adm_storage(req) {
+  return safe_(function () {
+    req = req || {};
+    requireAdmin_(req.session);
+    var s = getSettings_();
+    var log = readAll_(APP.SHEETS.DELETIONS)
+      .sort(function (a, b) { return toTime_(b['Timestamp']) - toTime_(a['Timestamp']) || b._row - a._row; })
+      .slice(0, 200).map(function (r) {
+        return { at: fmtDate_(r['Timestamp'], true), trackingId: r['Tracking ID'], what: r['What'], files: r['Files Deleted'], by: r['By'], note: r['Note'] };
+      });
+    var storage = null;
+    try { storage = { used: DriveApp.getStorageUsed(), limit: DriveApp.getStorageLimit() }; } catch (e) { storage = null; }
+    var photoKb = 0, photoCount = 0;
+    readAll_(APP.SHEETS.UPLOADS).forEach(function (u) { if (u['Status'] !== 'Deleted') { photoCount++; photoKb += Number(u['Size (KB)']) || 0; } });
+    return {
+      ok: true, storage: storage, photoCount: photoCount, photoKb: photoKb,
+      retention: { rejectedDays: toInt_(s.RETENTION_REJECTED_DAYS, 0), paidDays: toInt_(s.RETENTION_PAID_DAYS, 0) },
+      dueCount: retentionDue_().length, log: log
+    };
+  });
+}
+
+function setSetting_(key, value) {
+  var sh = getSheet_(APP.SHEETS.SETTINGS);
+  var last = sh.getLastRow();
+  var cell = last > 1 ? sh.getRange(2, 1, last - 1, 1).createTextFinder(key).matchEntireCell(true).matchCase(true).findNext() : null;
+  if (cell) sh.getRange(cell.getRow(), 2).setValue(txt_(value));
+  else sh.appendRow([key, txt_(value), '']);
+  CacheService.getScriptCache().remove('settings_v1');
+}
+
+function adm_saveRetention(req) {
+  return safe_(function () {
+    req = req || {};
+    requireAdmin_(req.session);
+    var r = toInt_(req.rejectedDays, -1), p = toInt_(req.paidDays, -1);
+    if (r < 0 || r > 3650 || p < 0 || p > 3650) throw userError_('DAYS', 'Days must be between 0 (off) and 3650.');
+    setSetting_('RETENTION_REJECTED_DAYS', String(r));
+    setSetting_('RETENTION_PAID_DAYS', String(p));
+    logActivity_('', 'Retention settings changed', '', '', 'admin', 'Rejected: ' + r + ' days, Paid: ' + p + ' days');
+    return { ok: true, dueCount: retentionDue_().length };
+  });
+}
+
+function adm_runRetention(req) {
+  return safe_(function () {
+    req = req || {};
+    requireAdmin_(req.session);
+    var lock = LockService.getScriptLock();
+    if (!lock.tryLock(25000)) throw userError_('BUSY', MSG.BUSY);
+    try { return { ok: true, result: runRetention_(Date.now()) }; } finally { lock.releaseLock(); }
+  });
+}
+
+/** req = { session, q, page } – newest first, 50 per page */
+function adm_listActivity(req) {
+  return safe_(function () {
+    req = req || {};
+    requireAdmin_(req.session);
+    var q = String(req.q || '').trim().toLowerCase();
+    var rows = readAll_(APP.SHEETS.ACTIVITY).filter(function (a) {
+      return !q || String(a['Tracking ID']).toLowerCase().indexOf(q) >= 0 || String(a['Admin Action']).toLowerCase().indexOf(q) >= 0 ||
+        String(a['Actor']).toLowerCase() === q;
+    }).sort(function (a, b) { return toTime_(b['Timestamp']) - toTime_(a['Timestamp']) || b._row - a._row; });
+    var size = 50, pages = Math.max(1, Math.ceil(rows.length / size));
+    var page = Math.min(Math.max(1, toInt_(req.page, 1)), pages);
+    return {
+      ok: true, total: rows.length, page: page, pages: pages,
+      rows: rows.slice((page - 1) * size, page * size).map(function (a) {
+        return { at: fmtDate_(a['Timestamp'], true), trackingId: a['Tracking ID'], action: a['Admin Action'],
+          prev: a['Previous Status'], next: a['New Status'], actor: a['Actor'], note: a['Note'] };
+      })
+    };
+  });
+}
+
+var EDITABLE_SETTINGS = {
+  ACCEPTING_SUBMISSIONS: { type: 'bool', label: 'Accept new submissions' },
+  REVIEW_TIME_TEXT: { type: 'text', max: 40, label: 'Review time shown to customers' },
+  CONTACT_TEXT: { type: 'text', max: 100, label: 'Contact line on customer pages' },
+  REWARD_AMOUNT: { type: 'int', min: 0, max: 100000, label: 'Default reward (₹)' },
+  MAX_PRODUCT_PHOTOS: { type: 'int', min: 1, max: 10, label: 'Product photos per submission' },
+  MAX_SCREENSHOTS: { type: 'int', min: 0, max: 3, label: 'Review screenshots (0 hides it)' },
+  MAX_EXTRA_PHOTOS: { type: 'int', min: 0, max: 10, label: 'Extra photos after info request' },
+  MAX_SUBMISSIONS_PER_MOBILE_PER_DAY: { type: 'int', min: 1, max: 50, label: 'Submissions per mobile per day' },
+  REPLY_TEMPLATES: { type: 'text', max: 2000, label: 'Quick replies (one per line)' },
+  PUBLIC_URL: { type: 'url', label: 'Public website address (optional)' }
+};
+
+function adm_getSettings(req) {
+  return safe_(function () {
+    req = req || {};
+    requireAdmin_(req.session);
+    var s = getSettings_();
+    var out = {};
+    Object.keys(EDITABLE_SETTINGS).forEach(function (k) {
+      out[k] = { value: String(s[k] == null ? '' : s[k]).replace(/\\n/g, '\n'), type: EDITABLE_SETTINGS[k].type, label: EDITABLE_SETTINGS[k].label };
+    });
+    return { ok: true, settings: out };
+  });
+}
+
+/** req = { session, values: { KEY: value, … } } – only EDITABLE_SETTINGS keys, each validated. */
+function adm_saveSettings(req) {
+  return safe_(function () {
+    req = req || {};
+    requireAdmin_(req.session);
+    var values = req.values || {};
+    var clean = {};
+    Object.keys(values).forEach(function (k) {
+      var spec = EDITABLE_SETTINGS[k];
+      if (!spec) throw userError_('KEY', 'Unknown setting: ' + k);
+      var v = values[k];
+      if (spec.type === 'bool') clean[k] = (v === true || String(v).toUpperCase() === 'TRUE') ? 'TRUE' : 'FALSE';
+      if (spec.type === 'text') clean[k] = String(v == null ? '' : v).replace(/[\u0000-\u0009\u000B-\u001F\u007F]/g, '').trim().slice(0, spec.max);
+      if (spec.type === 'int') {
+        var n = parseInt(v, 10);
+        if (isNaN(n) || n < spec.min || n > spec.max) throw userError_('VALUE', spec.label + ': enter a number from ' + spec.min + ' to ' + spec.max + '.');
+        clean[k] = String(n);
+      }
+      if (spec.type === 'url') {
+        var u = String(v || '').trim();
+        if (u && !/^https:\/\/[A-Za-z0-9.-]+(\/[A-Za-z0-9._~\/-]*)?$/.test(u)) throw userError_('VALUE', spec.label + ': use a full https:// address or leave it empty.');
+        clean[k] = u;
+      }
+    });
+    Object.keys(clean).forEach(function (k) { setSetting_(k, clean[k]); });
+    logActivity_('', 'Settings changed', '', '', 'admin', Object.keys(clean).join(', '));
+    return { ok: true };
+  });
 }

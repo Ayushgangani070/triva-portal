@@ -65,10 +65,11 @@
       <nav class="nav">
         <a href="#" data-nav="dashboard"><i data-icon="dashboard"></i>Dashboard</a>
         <a href="#" data-nav="submissions"><i data-icon="list"></i>Submissions<span class="cnt" id="nav-pending" hidden></span></a>
-        <a href="#" class="off"><i data-icon="message"></i>Messages<span class="tag">Phase 3</span></a>
-        <a href="#" class="off"><i data-icon="wallet"></i>Cashback<span class="tag">Phase 4</span></a>
-        <a href="#" class="off"><i data-icon="images"></i>Photo Gallery<span class="tag">Phase 5</span></a>
-        <a href="#" class="off"><i data-icon="drive"></i>Storage &amp; Deletion<span class="tag">Phase 5</span></a>
+        <a href="#" data-nav="messages"><i data-icon="message"></i>Messages<span class="cnt" id="nav-unread" hidden></span></a>
+        <a href="#" data-nav="cashback"><i data-icon="wallet"></i>Cashback<span class="cnt" id="nav-cash" hidden style="background:var(--violet-600)"></span></a>
+        <a href="#" data-nav="gallery"><i data-icon="images"></i>Photo Gallery</a>
+        <a href="#" data-nav="storage"><i data-icon="drive"></i>Storage &amp; Deletion</a>
+        <a href="#" data-nav="activity"><i data-icon="activity"></i>Activity Log</a>
         <a href="#" data-nav="settings"><i data-icon="settings"></i>Settings</a>
       </nav>
       <div class="side-foot">
@@ -121,7 +122,7 @@
 
         <!-- SUBMISSIONS -->
         <section class="view" id="v-submissions" hidden>
-          <div class="page-title"><h1>Submissions</h1></div>
+          <div class="page-title"><h1>Submissions</h1><button class="btn btn-outline btn-sm" type="button" data-export="submissions" style="margin-left:auto"><i data-icon="download"></i>Export CSV</button></div>
           <div class="chips" id="s-chips"></div>
           <form class="filters" id="form-filter">
             <div class="search"><i data-icon="search"></i><input class="input" id="s-q" placeholder="Order ID, mobile, Tracking ID or name"></div>
@@ -150,6 +151,88 @@
           <div id="r-body"></div>
         </section>
 
+        <!-- MESSAGES -->
+        <section class="view" id="v-messages" hidden>
+          <div class="page-title"><h1>Messages</h1></div>
+          <div class="inbox">
+            <div class="inbox-list">
+              <form class="search" id="form-msg-search" style="max-width:none;margin:12px"><i data-icon="search"></i><input class="input" id="m-q" placeholder="Search Tracking ID or name"></form>
+              <div id="m-list"></div>
+            </div>
+            <div class="inbox-thread" id="m-thread">
+              <div class="empty">Choose a conversation.</div>
+            </div>
+          </div>
+        </section>
+
+        <!-- CASHBACK -->
+        <section class="view" id="v-cashback" hidden>
+          <div class="page-title"><h1>Cashback</h1><button class="btn btn-outline btn-sm" type="button" data-export="cashback" style="margin-left:auto"><i data-icon="download"></i>Export CSV</button></div>
+          <div class="stats" id="c-stats" style="grid-template-columns:repeat(3,1fr)"></div>
+          <div class="notice notice-info" style="margin-bottom:14px"><i data-icon="info"></i><div>This app never moves money. Pay from your own UPI or bank app, then record it here. The customer sees the status on their tracking page.</div></div>
+          <div class="chips" id="c-chips"></div>
+          <form class="filters" id="form-cash"><div class="search"><i data-icon="search"></i><input class="input" id="c-q" placeholder="Tracking ID, name, mobile or UPI ID"></div><button class="btn btn-primary btn-sm" type="submit">Search</button></form>
+          <div class="table-wrap">
+            <table class="data"><thead><tr><th>Tracking ID</th><th>Name</th><th>UPI ID</th><th>Amount</th><th>Method</th><th>Reward status</th><th>Paid on</th><th></th></tr></thead><tbody id="c-body"></tbody></table>
+            <div class="pager" id="c-pager"></div>
+          </div>
+        </section>
+
+        <!-- GALLERY -->
+        <section class="view" id="v-gallery" hidden>
+          <div class="page-title"><h1>Photo Gallery</h1><span class="muted small" id="g-total"></span></div>
+          <form class="filters" id="form-gal">
+            <div class="search"><i data-icon="search"></i><input class="input" id="g-q" placeholder="Order ID or Tracking ID"></div>
+            <select class="input" id="g-market"><option value="">All marketplaces</option><option>Meesho</option><option>Flipkart</option><option>Other</option></select>
+            <select class="input" id="g-kind"><option value="">Photos and screenshots</option><option value="product">Product photos</option><option value="screenshot">Review screenshots</option></select>
+            <label class="check" style="padding:0"><input type="checkbox" id="g-promo"><span class="small">Promo consent only</span></label>
+            <button class="btn btn-primary btn-sm" type="submit">Apply</button>
+          </form>
+          <div class="photos gallery" id="g-grid"></div>
+          <div class="center mt-16"><button class="btn btn-outline" type="button" id="g-more" hidden>Load more</button></div>
+        </section>
+
+        <!-- STORAGE & DELETION -->
+        <section class="view" id="v-storage" hidden>
+          <div class="page-title"><h1>Storage &amp; Deletion</h1></div>
+          <div class="grid-2" style="grid-template-columns:1fr 1fr">
+            <div class="panel">
+              <h3>Storage</h3>
+              <div id="st-usage" class="small"></div>
+              <div class="meter"><div id="st-meter"></div></div>
+              <p class="xs muted mt-8 mb-0">Google Drive storage is shared across your whole Google account (Gmail, Photos, Drive).</p>
+            </div>
+            <form class="panel" id="form-ret" novalidate>
+              <h3>Automatic photo deletion</h3>
+              <p class="xs muted" style="margin-top:0">Deletes photos only. The submission record, messages and reward history stay. Runs every night at 2 AM. 0 = off.</p>
+              <div class="row">
+                <div class="field"><label class="label" for="ret-rej">Rejected: after (days)</label><input class="input" id="ret-rej" type="number" min="0" max="3650"></div>
+                <div class="field"><label class="label" for="ret-paid">Reward Paid: after (days)</label><input class="input" id="ret-paid" type="number" min="0" max="3650"></div>
+              </div>
+              <div class="row" style="flex-wrap:wrap">
+                <button class="btn btn-primary btn-sm" type="submit" style="flex:0 0 auto"><span class="spinner"></span><span>Save</span></button>
+                <button class="btn btn-outline btn-sm" type="button" id="ret-run" style="flex:0 0 auto"><span class="spinner"></span><span>Run now</span></button>
+                <span class="small muted" id="ret-due" style="align-self:center"></span>
+              </div>
+            </form>
+          </div>
+          <div class="notice notice-warn" style="margin-bottom:14px"><i data-icon="warn"></i><div><b>Permanent deletion cannot normally be undone.</b> Photos are deleted from Google Drive with the Drive API, not just moved to Trash. Delete single photos from a customer record or the Photo Gallery. Delete a whole record from the customer record page.</div></div>
+          <div class="table-wrap">
+            <div style="padding:14px 14px 4px"><h3 style="margin:0;font-size:15px">Deletion log</h3></div>
+            <table class="data"><thead><tr><th>Date</th><th>Tracking ID</th><th>What</th><th>Files</th><th>By</th><th>Result</th></tr></thead><tbody id="st-log"></tbody></table>
+          </div>
+        </section>
+
+        <!-- ACTIVITY -->
+        <section class="view" id="v-activity" hidden>
+          <div class="page-title"><h1>Activity Log</h1></div>
+          <form class="filters" id="form-act"><div class="search"><i data-icon="search"></i><input class="input" id="a-q" placeholder="Tracking ID, action, or admin / customer / rule"></div><button class="btn btn-primary btn-sm" type="submit">Search</button></form>
+          <div class="table-wrap">
+            <table class="data"><thead><tr><th>Date</th><th>Tracking ID</th><th>Action</th><th>Status change</th><th>By</th><th>Note</th></tr></thead><tbody id="a-body"></tbody></table>
+            <div class="pager" id="a-pager"></div>
+          </div>
+        </section>
+
         <!-- SETTINGS -->
         <section class="view" id="v-settings" hidden>
           <div class="page-title"><h1>Settings</h1></div>
@@ -162,15 +245,20 @@
               <button class="btn btn-primary" id="btn-pw" type="submit"><span class="spinner"></span><span>Update password</span></button>
             </form>
             <div class="panel">
-              <h3>App settings</h3>
-              <p class="small muted" style="margin-top:0">Reward amount, photo limits, review time text and pausing submissions are edited in the <b>Settings</b> tab of your Google Sheet. Changes apply within 5 minutes.</p>
-              <h3 class="mt-16">Links</h3>
+              <h3>Links</h3>
               <dl class="kv2">
                 <dt>Customer portal</dt><dd id="set-portal"></dd>
                 <dt>Tracking lookup</dt><dd id="set-track"></dd>
               </dl>
             </div>
           </div>
+          <form class="panel mt-16" id="form-app" novalidate>
+            <h3>App settings</h3>
+            <div id="app-fields" class="app-fields"></div>
+            <div id="app-error" class="notice notice-error" hidden style="margin:8px 0"><i data-icon="alert"></i><div></div></div>
+            <button class="btn btn-primary" id="btn-app" type="submit"><span class="spinner"></span><span>Save settings</span></button>
+            <span class="xs muted" style="margin-left:8px">Customer pages pick up changes within 5 minutes.</span>
+          </form>
         </section>
       </div>
     </div>

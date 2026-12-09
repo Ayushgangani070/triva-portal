@@ -102,6 +102,7 @@
   .flag.info { color: var(--blue-600); }
   .pager { display: flex; align-items: center; justify-content: space-between; padding: 12px 14px; color: var(--ink-500); font-size: 13px; }
   .pager .row { flex: 0 0 auto; gap: 6px; }
+  .pager .row span { white-space: nowrap; }
   .empty { text-align: center; padding: 48px 16px; color: var(--ink-500); }
 
   /* Record page */
@@ -157,7 +158,46 @@
   .lb .nav-btn { position: absolute; top: 50%; transform: translateY(-50%); width: 44px; height: 44px; border-radius: 50%; border: 0; background: rgba(255,255,255,.14); color: #fff; cursor: pointer; display: flex; align-items: center; justify-content: center; }
   .lb .prev { left: 12px; } .lb .next { right: 12px; }
 
+  /* Inbox */
+  .inbox { display: grid; grid-template-columns: 340px 1fr; background: #fff; border-radius: 12px; box-shadow: var(--shadow); min-height: 560px; overflow: hidden; }
+  .inbox-list { border-right: 1px solid var(--line); overflow-y: auto; max-height: 72vh; }
+  .conv { padding: 12px 14px; border-top: 1px solid var(--line); cursor: pointer; }
+  .conv:hover { background: var(--navy-50); }
+  .conv.active { background: var(--navy-50); box-shadow: inset 3px 0 0 var(--navy-900); }
+  .conv .l1 { display: flex; justify-content: space-between; gap: 8px; font-size: 13px; }
+  .conv .l1 b { font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; font-size: 12.5px; }
+  .conv .l2 { color: var(--ink-500); font-size: 12.5px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; margin-top: 2px; }
+  .conv.unread .l2 { color: var(--ink-900); font-weight: 600; }
+  .dot-unread { display: inline-block; min-width: 18px; padding: 0 6px; height: 18px; border-radius: 9px; background: var(--amber-600); color: #fff; font-size: 11px; font-weight: 700; text-align: center; line-height: 18px; }
+  .inbox-thread { display: flex; flex-direction: column; min-height: 0; }
+  .thread-head { padding: 12px 16px; border-bottom: 1px solid var(--line); display: flex; align-items: center; gap: 10px; }
+  .inbox-thread .thread { flex: 1; padding: 16px; max-height: 52vh; }
+  .composer { border-top: 1px solid var(--line); padding: 12px 16px; display: flex; flex-direction: column; gap: 8px; }
+  .composer .row { align-items: flex-start; }
+  .admin .bubble.from-admin { align-self: flex-end; background: var(--navy-50); border-bottom-right-radius: 4px; border-bottom-left-radius: 12px; }
+  .admin .bubble.from-me { align-self: flex-start; background: #F3F4F6; border-bottom-left-radius: 4px; border-bottom-right-radius: 12px; }
+
+  /* Gallery + photo actions */
+  .gallery { grid-template-columns: repeat(auto-fill, minmax(170px, 1fr)); }
+  .ph .tools { display: flex; gap: 2px; padding: 0 4px 6px; }
+  .ph .tools button, .ph .tools a { border: 0; background: transparent; color: var(--ink-500); width: 30px; height: 28px; border-radius: 6px; display: inline-flex; align-items: center; justify-content: center; cursor: pointer; }
+  .ph .tools button:hover, .ph .tools a:hover { background: var(--surface); color: var(--navy-900); }
+  .ph .tools .del:hover { color: var(--red-600); background: var(--red-50); }
+  .ph .tools .icon { width: 16px; height: 16px; }
+  .promo-tag { display: inline-block; background: var(--green-50); color: var(--green-700); border-radius: 4px; padding: 0 5px; font-size: 10.5px; font-weight: 600; }
+
+  /* Reward panel */
+  .reward-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 0 12px; }
+  .reward-grid .full { grid-column: span 2; }
+  .modal.wide { max-width: 560px; }
+  .danger-zone { border: 1px solid #F3B4B4; border-radius: 12px; padding: 14px 16px; background: #FFFBFB; }
+  .app-fields { display: grid; grid-template-columns: 1fr 1fr; gap: 0 16px; }
+  .app-fields .full { grid-column: span 2; }
+
   @media (max-width: 1000px) {
+    .inbox { grid-template-columns: 1fr; }
+    .app-fields, .reward-grid { grid-template-columns: 1fr; }
+    .app-fields .full, .reward-grid .full { grid-column: auto; }
     .stats { grid-template-columns: repeat(2, 1fr); }
     .grid-2, .rec-grid { grid-template-columns: 1fr; }
   }

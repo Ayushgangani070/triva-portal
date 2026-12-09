@@ -15,6 +15,9 @@
     'download': '<path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><path d="m7 10 5 5 5-5"/><path d="M12 15V3"/>',
     'external': '<path d="M15 3h6v6"/><path d="M10 14 21 3"/><path d="M18 13v6a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h6"/>',
     'warn': '<path d="m21.73 18-8-14a2 2 0 0 0-3.48 0l-8 14A2 2 0 0 0 4 21h16a2 2 0 0 0 1.73-3"/><path d="M12 9v4"/><path d="M12 17h.01"/>',
+    'activity': '<path d="M22 12h-2.48a2 2 0 0 0-1.93 1.46l-2.35 8.36a.25.25 0 0 1-.48 0L9.24 2.18a.25.25 0 0 0-.48 0l-2.35 8.36A2 2 0 0 1 4.49 12H2"/>',
+    'trash': '<path d="M3 6h18"/><path d="M19 6v14c0 1-1 2-2 2H7c-1 0-2-1-2-2V6"/><path d="M8 6V4c0-1 1-2 2-2h4c1 0 2 1 2 2v2"/><path d="M10 11v6"/><path d="M14 11v6"/>',
+    'eye': '<path d="M2.06 12.35a1 1 0 0 1 0-.7 10.75 10.75 0 0 1 19.88 0 1 1 0 0 1 0 .7 10.75 10.75 0 0 1-19.88 0"/><circle cx="12" cy="12" r="3"/>',
     'users': '<path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M22 21v-2a4 4 0 0 0-3-3.87"/><path d="M16 3.13a4 4 0 0 1 0 7.75"/>'
   });
 
@@ -131,6 +134,11 @@
     if (view === 'submissions') loadList();
     if (view === 'record') loadRecord(opts.trackingId);
     if (view === 'settings') loadSettings();
+    if (view === 'messages') loadInbox(opts.trackingId);
+    if (view === 'cashback') loadCashback();
+    if (view === 'gallery') loadGallery(true);
+    if (view === 'storage') loadStorage();
+    if (view === 'activity') loadActivity();
   }
 
   document.addEventListener('click', function (e) {
@@ -158,6 +166,13 @@
     $('in-global').value = '';
     go('submissions');
   });
+
+  function setBadge(id, n) {
+    var el = $(id);
+    if (!el) return;
+    el.hidden = !n;
+    el.textContent = n;
+  }
 
   function setPendingBadge(n) {
     var el = $('nav-pending');
@@ -188,12 +203,16 @@
       }).join('');
 
       var at = res.attention;
+      setBadge('nav-unread', at.unread);
+      setBadge('nav-cash', at.rewardsToPay);
       $('d-att').innerHTML = [
-        ['Waiting more than 2 days', at.oldPending, 'Submission Received'],
-        ['Waiting for customer information', at.infoWaiting, 'Under Verification'],
-        ['Approved, reward not yet sent', at.approved, 'Approved']
+        ['Waiting more than 2 days', at.oldPending, 'data-filter="Submission Received"'],
+        ['Unread customer messages', at.unread, 'data-nav="messages"'],
+        ['Waiting for customer information', at.infoWaiting, 'data-filter="Under Verification"'],
+        ['Approved, reward to set up', at.approved, 'data-nav="cashback"'],
+        ['Rewards approved, not yet paid', at.rewardsToPay, 'data-nav="cashback"']
       ].map(function (a) {
-        return '<li><span>' + esc(a[0]) + '</span><a data-filter="' + esc(a[2]) + '"><b' + (a[1] ? '' : ' class="muted"') + '>' + a[1] + '</b></a></li>';
+        return '<li><span>' + esc(a[0]) + '</span><a href="#" ' + a[2] + '><b' + (a[1] ? '' : ' class="muted"') + '>' + a[1] + '</b></a></li>';
       }).join('');
 
       var max = Math.max.apply(null, res.days.map(function (d) { return d.n; }).concat([1]));
@@ -242,6 +261,7 @@
 
       $('s-body').innerHTML = res.rows.map(function (r) {
         var flags = '';
+        if (r.unread) flags += '<span class="flag info" title="' + r.unread + ' unread message(s)" style="color:var(--amber-600)">' + icon('message') + '</span>';
         if (r.infoPending) flags += '<span class="flag info" title="Waiting for customer information">' + icon('message') + '</span>';
         if (r.repeatMobile) flags += '<span class="flag warn" title="This mobile number has other submissions">' + icon('users') + '</span>';
         return '<tr data-open="' + esc(r.trackingId) + '">' +
@@ -325,7 +345,7 @@
     }
     var html = b.map(function (x) { return '<button type="button" class="btn ' + x[2] + '" data-act="' + x[0] + '">' + esc(x[1]) + '</button>'; }).join('');
     html += '<button type="button" class="btn btn-ghost" id="r-copy-link">' + icon('copy') + 'Copy customer link</button>';
-    if (s === 'Approved') html = '<span class="small muted" style="align-self:center">Approved. Reward recording comes with the Cashback screen (Phase 4).</span>' + html;
+    if ((s === 'Approved' || s === 'Reward Processing') && r.cashback) html = '<button type="button" class="btn btn-success" data-reward="1">Manage Reward</button>' + html;
     return html;
   }
 
@@ -351,8 +371,21 @@
 
     var photos = r.uploads.map(function (u, i) {
       return '<div class="ph"><div class="img" data-lb="' + i + '" id="ph-' + esc(u.uploadId) + '"><span class="spinner" style="color:var(--ink-500)"></span></div>' +
-        '<div class="cap"><b title="' + esc(u.name) + '">' + esc(u.name) + '</b>' + (u.type === 'Review Screenshot' ? '<span class="tag-shot">Screenshot</span> ' : '') + esc(u.sizeKb) + ' KB</div></div>';
+        '<div class="cap"><b title="' + esc(u.name) + '">' + esc(u.name) + '</b>' + (u.type === 'Review Screenshot' ? '<span class="tag-shot">Screenshot</span> ' : '') + esc(u.sizeKb) + ' KB</div>' +
+        '<div class="tools"><button type="button" data-lb="' + i + '" title="View">' + icon('eye') + '</button>' +
+        '<button type="button" data-dl="' + esc(u.uploadId) + '" data-name="' + esc(r.trackingId + '_' + u.name) + '" title="Download">' + icon('download') + '</button>' +
+        '<button type="button" class="del" data-delimg="' + esc(u.uploadId) + '" data-name="' + esc(u.name) + '" title="Delete permanently">' + icon('trash') + '</button></div></div>';
     }).join('') || '<p class="muted">No photos.</p>';
+    var cb = r.cashback;
+    var cashPanel = '<div class="panel"><h3 style="display:flex;justify-content:space-between;align-items:center">Cashback' +
+      (cb ? '<button type="button" class="btn btn-outline btn-sm" data-reward="1">Manage reward</button>' : '') + '</h3>' +
+      (cb ? '<dl class="kv2"><dt>Status</dt><dd>' + rewardBadge(cb.status) + '</dd><dt>Amount</dt><dd>\u20b9' + esc(cb.amount) + '</dd>' +
+        '<dt>UPI ID</dt><dd>' + (esc(cb.upi) || '<span class="muted">Not added yet</span>') + (cb.upiName ? ' <span class="muted">(' + esc(cb.upiName) + ')</span>' : '') + '</dd>' +
+        (cb.paidOn ? '<dt>Paid on</dt><dd>' + esc(cb.paidOn) + ' \u00b7 ' + esc(cb.method) + (cb.reference ? ' \u00b7 ' + esc(cb.reference) : '') + '</dd>' : '') + '</dl>'
+        : '<p class="small muted mb-0">A reward record is created when you approve the submission.</p>') + '</div>';
+    var msgPanel = '<div class="panel"><h3>Conversation</h3><div class="thread" id="r-thread">' + threadHtml(r.messages) + '</div>' +
+      '<div class="mt-8">' + templatesSelect(r.templates, 'r-tpl') + '<textarea class="textarea mt-8" id="r-msg" maxlength="1000" placeholder="Write to the customer" style="min-height:70px"></textarea>' +
+      '<button class="btn btn-primary btn-sm mt-8" type="button" id="r-send"><span class="spinner"></span><span>Send message</span></button></div></div>';
 
     var activity = r.activity.map(function (a) {
       return '<li><div><b>' + esc(a.action) + '</b>' + (a.next && a.prev ? ' <span class="muted">' + esc(SHORT[a.prev] || a.prev) + ' → ' + esc(SHORT[a.next] || a.next) + '</span>' : '') + '</div>' +
@@ -380,8 +413,13 @@
         '<div class="panel"><h3>Admin notes <span class="xs muted" style="font-weight:400">(private)</span></h3>' +
           '<textarea class="textarea" id="r-notes" maxlength="2000" placeholder="Only you can see this">' + esc(r.notes) + '</textarea>' +
           '<button class="btn btn-outline btn-sm mt-8" type="button" id="r-save-notes"><span class="spinner"></span><span>Save notes</span></button></div>' +
+        msgPanel + cashPanel +
         '<div class="panel"><h3>Activity</h3><ul class="act-list">' + activity + '</ul></div>' +
+        '<div class="danger-zone mt-16"><h3 style="color:var(--red-600);margin:0 0 6px">Delete complete record</h3>' +
+        '<p class="xs muted" style="margin:0 0 10px">Removes all photos from Google Drive permanently and deletes the customer details, messages and reward from the sheets. Cannot be undone.</p>' +
+        '<button type="button" class="btn btn-danger btn-sm" id="r-delete">' + icon('trash') + 'Delete record</button></div>' +
       '</div></div>';
+    var th = $('r-thread'); if (th) th.scrollTop = th.scrollHeight;
 
     loadThumbs(r);
   }
@@ -403,11 +441,32 @@
     next(); next(); next();
   }
 
+  $('r-body').addEventListener('change', function (e) {
+    if (e.target.id === 'r-tpl' && e.target.value) { $('r-msg').value = e.target.value; e.target.value = ''; $('r-msg').focus(); }
+  });
   $('r-body').addEventListener('click', function (e) {
     var act = e.target.closest('[data-act]');
     if (act) { openActionModal(act.getAttribute('data-act')); return; }
     var lb = e.target.closest('[data-lb]');
-    if (lb) { openLightbox(Number(lb.getAttribute('data-lb'))); return; }
+    if (lb) { openLightbox(A.record.uploads.map(function (u) { return Object.assign({ trackingId: A.record.trackingId }, u); }), Number(lb.getAttribute('data-lb'))); return; }
+    var dl = e.target.closest('[data-dl]');
+    if (dl) { downloadPhoto(dl.getAttribute('data-dl'), dl.getAttribute('data-name')); return; }
+    var di = e.target.closest('[data-delimg]');
+    if (di) { confirmDeleteImage(di.getAttribute('data-delimg'), di.getAttribute('data-name'), function () { loadRecord(A.record.trackingId); }); return; }
+    if (e.target.closest('#r-delete')) { confirmDeleteRecord(A.record.trackingId); return; }
+    if (e.target.closest('[data-reward]')) { openRewardPanel(A.record.trackingId, function () { loadRecord(A.record.trackingId); }); return; }
+    var send = e.target.closest('#r-send');
+    if (send) {
+      var text = $('r-msg').value.trim();
+      if (!text) { toast('Please write a message.'); return; }
+      setLoading(send, true);
+      api('adm_sendMessage', { trackingId: A.record.trackingId, text: text }).then(function (res) {
+        setLoading(send, false);
+        if (res.ok) { $('r-msg').value = ''; $('r-thread').innerHTML = threadHtml(res.messages); $('r-thread').scrollTop = 1e6; toast('Message sent'); }
+        else if (!res.handled) toast(res.message);
+      });
+      return;
+    }
     if (e.target.closest('#r-copy-link')) {
       copyText(A.record.trackUrl).then(function (ok) { toast(ok ? 'Customer tracking link copied.' : 'Could not copy.'); });
       return;
@@ -496,14 +555,13 @@
 
   /* ---------- Lightbox ---------- */
 
-  function openLightbox(index) {
-    var list = A.record.uploads;
+  function openLightbox(list, index) {
     var root = $('lb-root');
     function show(i) {
       index = (i + list.length) % list.length;
       var u = list[index];
       root.innerHTML = '<div class="lb"><div class="bar"><span class="name">' + esc(u.name) + ' <span class="muted xs">(' + (index + 1) + ' of ' + list.length + ')</span></span>' +
-        '<a class="btn btn-sm" id="lb-dl" ' + (A.full[u.uploadId] ? 'href="' + A.full[u.uploadId] + '" download="' + esc(A.record.trackingId + '_' + u.name) + '"' : 'aria-disabled="true"') + '>' + icon('download') + 'Download</a>' +
+        '<a class="btn btn-sm" id="lb-dl" ' + (A.full[u.uploadId] ? 'href="' + A.full[u.uploadId] + '" download="' + esc(u.trackingId + '_' + u.name) + '"' : 'aria-disabled="true"') + '>' + icon('download') + 'Download</a>' +
         '<a class="btn btn-sm" href="' + esc(u.driveUrl) + '" target="_blank" rel="noopener">' + icon('external') + 'Open in Drive</a>' +
         '<button class="btn btn-sm" type="button" data-lb-close>' + icon('x') + 'Close</button></div>' +
         '<div class="stage">' + (list.length > 1 ? '<button class="nav-btn prev" type="button" data-lb-go="-1" aria-label="Previous">' + icon('chev-left') + '</button>' : '') +
@@ -537,6 +595,7 @@
   /* ---------- Settings ---------- */
 
   function loadSettings() {
+    loadAppSettings();
     var base = BOOT.appUrl || '';
     $('set-portal').innerHTML = base ? '<a href="' + esc(base) + '" target="_blank" rel="noopener">' + esc(base) + '</a>' : '<span class="muted">Deploy the web app to see the link</span>';
     $('set-track').innerHTML = base ? '<a href="' + esc(base + '?view=track') + '" target="_blank" rel="noopener">' + esc(base + '?view=track') + '</a>' : '';
@@ -561,6 +620,416 @@
       } else if (!res.handled) {
         setFieldError($(res.code === 'WRONG' ? 'f-cur' : 'f-nxt'), res.message);
       }
+    });
+  });
+
+
+  /* ---------- Shared helpers (phases 3-5) ---------- */
+
+  var REWARD_CLASS = { Pending: 'b-received', Approved: 'b-approved', Processing: 'b-processing', Paid: 'b-paid' };
+  function rewardBadge(st) { return st ? '<span class="badge ' + (REWARD_CLASS[st] || 'b-received') + '">' + esc(st) + '</span>' : '<span class="muted">—</span>'; }
+  function money(n) { return '₹' + Number(n || 0).toLocaleString('en-IN'); }
+
+  function threadHtml(msgs) {
+    return (msgs || []).map(function (m) {
+      return '<div class="bubble ' + (m.from === 'admin' ? 'from-admin' : 'from-me') + '"><div class="who">' + (m.from === 'admin' ? 'You (Triva)' : 'Customer') +
+        '</div><div class="txt">' + esc(m.text) + '</div><div class="when">' + esc(m.at) + '</div></div>';
+    }).join('') || '<p class="small muted" style="margin:0">No messages yet.</p>';
+  }
+
+  function templatesSelect(list, id) {
+    if (!list || !list.length) return '';
+    return '<select class="input" id="' + id + '"><option value="">Quick reply…</option>' +
+      list.map(function (t) { return '<option value="' + esc(t) + '">' + esc(t.length > 70 ? t.slice(0, 70) + '…' : t) + '</option>'; }).join('') + '</select>';
+  }
+
+  function pagerHtml(res, size) {
+    var from = res.total ? (res.page - 1) * size + 1 : 0, to = Math.min(res.page * size, res.total);
+    return '<span>Showing ' + from + '–' + to + ' of ' + res.total + '</span>' +
+      '<div class="row"><button class="btn btn-outline btn-sm" type="button" data-page="' + (res.page - 1) + '"' + (res.page <= 1 ? ' disabled' : '') + '>' + icon('chev-left') + 'Previous</button>' +
+      '<span style="align-self:center;padding:0 6px">Page ' + res.page + ' of ' + res.pages + '</span>' +
+      '<button class="btn btn-outline btn-sm" type="button" data-page="' + (res.page + 1) + '"' + (res.page >= res.pages ? ' disabled' : '') + '>Next' + icon('chev-right') + '</button></div>';
+  }
+
+  function downloadPhoto(uploadId, name) {
+    toast('Preparing download…');
+    var go2 = function (dataUrl) {
+      var a = document.createElement('a');
+      a.href = dataUrl; a.download = name || 'photo.jpg';
+      document.body.appendChild(a); a.click(); a.remove();
+    };
+    if (A.full[uploadId]) return go2(A.full[uploadId]);
+    api('adm_getPhoto', { uploadId: uploadId, size: 'full' }).then(function (res) {
+      if (res.ok) { A.full[uploadId] = res.dataUrl; go2(res.dataUrl); } else if (!res.handled) toast(res.message);
+    });
+  }
+
+  function confirmDeleteImage(uploadId, name, after) {
+    modal({
+      title: 'Delete this photo permanently?',
+      body: '<p class="small" style="margin-top:0"><b>' + esc(name) + '</b> will be deleted from Google Drive permanently. This cannot be undone.</p>',
+      confirm: 'Delete photo', cls: 'btn-danger',
+      onConfirm: function () {
+        return api('adm_deleteImage', { uploadId: uploadId }).then(function (res) {
+          if (res.ok) { delete A.full[uploadId]; toast(res.result === 'deleted' ? 'Photo deleted permanently.' : 'Photo moved to Drive trash.'); if (after) after(); return true; }
+          if (!res.handled) toast(res.message);
+          return !!res.handled;
+        });
+      }
+    });
+  }
+
+  function confirmDeleteRecord(trackingId) {
+    modal({
+      title: 'Delete ' + trackingId + ' completely?',
+      body: '<p class="small" style="margin-top:0">This permanently deletes all photos from Google Drive and removes the customer details, messages, reward and history from your sheets. <b>This cannot be undone.</b></p>' +
+        '<div class="field mb-0" id="del-field"><label class="label" for="del-confirm">Type <b>' + esc(trackingId) + '</b> to confirm</label>' +
+        '<input class="input" id="del-confirm" autocomplete="off" spellcheck="false"><div class="error"></div></div>',
+      confirm: 'Delete permanently', cls: 'btn-danger',
+      onOpen: function () { $('del-confirm').focus(); },
+      onConfirm: function () {
+        var v = $('del-confirm').value.trim().toUpperCase();
+        if (v !== trackingId) { setFieldError($('del-field'), 'Type the Tracking ID exactly.'); return false; }
+        return api('adm_deleteRecord', { trackingId: trackingId, confirm: v }).then(function (res) {
+          if (res.ok) { toast('Record deleted (' + res.filesDeleted + ' file' + (res.filesDeleted === 1 ? '' : 's') + ').', 4000); A.record = null; go('submissions'); return true; }
+          if (!res.handled) setFieldError($('del-field'), res.message);
+          return !!res.handled;
+        });
+      }
+    });
+  }
+
+  /* ---------- Reward panel ---------- */
+
+  function openRewardPanel(trackingId, after) {
+    api('adm_listCashback', { q: trackingId, filter: 'All' }).then(function (res) {
+      if (!res.ok) { if (!res.handled) toast(res.message); return; }
+      var c = res.rows.find(function (x) { return x.trackingId === trackingId; });
+      if (!c) { toast('No reward record yet. Approve the submission first.'); return; }
+      var paid = c.status === 'Paid';
+      var today = new Date();
+      var todayStr = today.getFullYear() + '-' + ('0' + (today.getMonth() + 1)).slice(-2) + '-' + ('0' + today.getDate()).slice(-2);
+      var methods = ['UPI', 'Bank transfer', 'Marketplace coupon', 'Other'];
+      var root = $('modal-root');
+      root.innerHTML = '<div class="modal-bg"><div class="modal wide" role="dialog" aria-modal="true"><header><h3>Reward · ' + esc(trackingId) + ' ' + rewardBadge(c.status) + '</h3></header><div class="body">' +
+        '<p class="small" style="margin-top:0">' + esc(c.name || 'Customer') + ' · +91 ' + esc(c.mobile) + '<br>UPI: <b>' + (esc(c.upi) || '<span class="muted">not added yet</span>') + '</b>' + (c.upiName ? ' (' + esc(c.upiName) + ')' : '') +
+        (c.upi ? ' <a href="#" id="rw-copy-upi">Copy</a>' : '') + '</p>' +
+        '<div class="reward-grid">' +
+        '<div class="field"><label class="label" for="rw-amount">Reward amount (₹)</label><input class="input" id="rw-amount" type="number" min="1" step="1" value="' + esc(c.amount) + '"' + (paid ? ' disabled' : '') + '></div>' +
+        '<div class="field"><label class="label" for="rw-method">Payment method</label><select class="input" id="rw-method"' + (paid ? ' disabled' : '') + '>' +
+          methods.map(function (m) { return '<option' + (m === c.method ? ' selected' : '') + '>' + m + '</option>'; }).join('') + '</select></div>' +
+        '<div class="field"><label class="label" for="rw-ref">UPI / payment reference <span class="opt">(optional)</span></label><input class="input" id="rw-ref" maxlength="60" value="' + esc(c.reference) + '"' + (paid ? ' disabled' : '') + '></div>' +
+        '<div class="field"><label class="label" for="rw-date">Payment date</label><input class="input" id="rw-date" type="date" max="' + todayStr + '" value="' + esc(c.paymentDate || todayStr) + '"' + (paid ? ' disabled' : '') + '></div>' +
+        '<div class="field full"><label class="label" for="rw-remarks">Admin remarks <span class="opt">(private)</span></label><textarea class="textarea" id="rw-remarks" maxlength="300" style="min-height:60px">' + esc(c.remarks) + '</textarea></div>' +
+        '</div><div id="rw-error" class="notice notice-error" hidden style="margin-bottom:8px"><i data-icon="alert"></i><div></div></div></div>' +
+        '<footer style="flex-wrap:wrap"><button type="button" class="btn btn-outline" data-rw="cancel">Close</button>' +
+        '<button type="button" class="btn btn-outline" data-rw="save"><span class="spinner"></span><span>Save</span></button>' +
+        (c.status === 'Pending' ? '<button type="button" class="btn btn-success" data-rw="approve"><span class="spinner"></span><span>Approve Reward</span></button>' : '') +
+        (c.status === 'Approved' ? '<button type="button" class="btn btn-primary" data-rw="processing"><span class="spinner"></span><span>Mark as Processing</span></button>' : '') +
+        (c.status === 'Approved' || c.status === 'Processing' ? '<button type="button" class="btn btn-success" data-rw="paid"><span class="spinner"></span><span>Mark as Paid</span></button>' : '') +
+        '</footer></div></div>';
+      hydrateIcons(root);
+      var bg = root.firstChild;
+      function close() { root.innerHTML = ''; }
+      bg.addEventListener('click', function (e) {
+        if (e.target === bg || e.target.closest('[data-rw="cancel"]')) { close(); return; }
+        if (e.target.id === 'rw-copy-upi') { e.preventDefault(); copyText(c.upi).then(function (ok) { toast(ok ? 'UPI ID copied' : 'Could not copy'); }); return; }
+        var b = e.target.closest('[data-rw]');
+        if (!b) return;
+        var action = b.getAttribute('data-rw');
+        var payload = { trackingId: trackingId, action: action, expectedStatus: c.status, remarks: $('rw-remarks').value };
+        if (!paid) {
+          payload.amount = $('rw-amount').value; payload.method = $('rw-method').value;
+          payload.reference = $('rw-ref').value; payload.paymentDate = $('rw-date').value;
+        }
+        var run = function () {
+          setLoading(b, true);
+          api('adm_rewardAction', payload).then(function (res) {
+            setLoading(b, false);
+            if (res.ok) { close(); toast('Reward: ' + res.cashback.status); if (after) after(); return; }
+            if (res.handled) { close(); return; }
+            var box = $('rw-error'); box.querySelector('div').textContent = res.message; box.hidden = false;
+          });
+        };
+        if (action === 'paid') {
+          if (!window.confirm) { run(); return; }
+          var sure = '<b>' + esc(money(payload.amount)) + '</b> by ' + esc(payload.method) + (payload.reference ? ' (ref ' + esc(payload.reference) + ')' : '') + ' on ' + esc(payload.paymentDate);
+          var box2 = $('rw-error');
+          if (!b.getAttribute('data-sure')) {
+            box2.className = 'notice notice-warn'; box2.querySelector('div').innerHTML = 'Confirm payment: ' + sure + '. Click <b>Mark as Paid</b> again to save. The amount is locked after this.';
+            box2.hidden = false; b.setAttribute('data-sure', '1'); return;
+          }
+        }
+        run();
+      });
+    });
+  }
+
+  /* ---------- Messages inbox ---------- */
+
+  A.inbox = { q: '', page: 1, open: null };
+  function loadInbox(openId) {
+    if (openId) A.inbox.open = openId;
+    $('m-list').innerHTML = '<div style="padding:14px"><div class="skel" style="height:40px"></div><div class="skel mt-8" style="height:40px"></div></div>';
+    api('adm_listConversations', { q: A.inbox.q, page: A.inbox.page }).then(function (res) {
+      if (!res.ok) { if (!res.handled) toast(res.message); return; }
+      stamp();
+      $('m-list').innerHTML = res.rows.map(function (r) {
+        return '<div class="conv' + (r.unread ? ' unread' : '') + (A.inbox.open === r.trackingId ? ' active' : '') + '" data-conv="' + esc(r.trackingId) + '">' +
+          '<div class="l1"><b>' + esc(r.trackingId) + '</b><span class="muted">' + esc(r.at) + '</span></div>' +
+          '<div class="l1"><span>' + (esc(r.name) || '<span class="muted">No name</span>') + '</span>' + (r.unread ? '<span class="dot-unread">' + r.unread + '</span>' : '') + '</div>' +
+          '<div class="l2">' + (r.lastFrom === 'admin' ? 'You: ' : '') + esc(r.last) + '</div></div>';
+      }).join('') || '<div class="empty">No conversations yet.</div>';
+      if (A.inbox.open) openThread(A.inbox.open);
+    });
+  }
+  function openThread(id) {
+    A.inbox.open = id;
+    document.querySelectorAll('.conv').forEach(function (c) { c.classList.toggle('active', c.getAttribute('data-conv') === id); });
+    $('m-thread').innerHTML = '<div style="padding:16px"><div class="skel" style="height:60px"></div></div>';
+    api('adm_getThread', { trackingId: id }).then(function (res) {
+      if (!res.ok) { if (!res.handled) toast(res.message); return; }
+      $('m-thread').innerHTML = '<div class="thread-head"><b style="font-family:ui-monospace,Menlo,monospace">' + esc(res.trackingId) + '</b>' + badge(res.status) +
+        '<span>' + esc(res.name || '') + '</span><a href="#" data-open="' + esc(res.trackingId) + '" style="margin-left:auto" class="small">Open record →</a></div>' +
+        '<div class="thread" id="m-msgs">' + threadHtml(res.messages) + '</div>' +
+        '<div class="composer">' + templatesSelect(res.templates, 'm-tpl') +
+        '<div class="row"><textarea class="textarea" id="m-text" maxlength="1000" placeholder="Write a reply" style="min-height:60px;flex:1"></textarea>' +
+        '<button class="btn btn-primary" type="button" id="m-send" style="flex:0 0 auto"><span class="spinner"></span><span>Send</span></button></div></div>';
+      $('m-msgs').scrollTop = 1e6;
+      var row = document.querySelector('.conv[data-conv="' + id + '"]');
+      if (row) { row.classList.remove('unread'); var d = row.querySelector('.dot-unread'); if (d) d.remove(); }
+      refreshBadges();
+    });
+  }
+  $('m-list').addEventListener('click', function (e) { var c = e.target.closest('[data-conv]'); if (c) openThread(c.getAttribute('data-conv')); });
+  $('m-thread').addEventListener('change', function (e) { if (e.target.id === 'm-tpl' && e.target.value) { $('m-text').value = e.target.value; e.target.value = ''; $('m-text').focus(); } });
+  $('m-thread').addEventListener('click', function (e) {
+    var b = e.target.closest('#m-send');
+    if (!b) return;
+    var text = $('m-text').value.trim();
+    if (!text) { toast('Please write a message.'); return; }
+    setLoading(b, true);
+    api('adm_sendMessage', { trackingId: A.inbox.open, text: text }).then(function (res) {
+      setLoading(b, false);
+      if (res.ok) { $('m-text').value = ''; $('m-msgs').innerHTML = threadHtml(res.messages); $('m-msgs').scrollTop = 1e6; toast('Message sent'); }
+      else if (!res.handled) toast(res.message);
+    });
+  });
+  $('form-msg-search').addEventListener('submit', function (e) { e.preventDefault(); A.inbox.q = $('m-q').value.trim(); A.inbox.page = 1; loadInbox(); });
+
+  function refreshBadges() {
+    api('adm_dashboard').then(function (res) {
+      if (!res.ok) return;
+      setPendingBadge(res.counts['Submission Received']);
+      setBadge('nav-unread', res.attention.unread);
+      setBadge('nav-cash', res.attention.rewardsToPay);
+    });
+  }
+
+  /* ---------- Cashback ---------- */
+
+  A.cash = { filter: 'All', q: '', page: 1 };
+  function loadCashback() {
+    $('c-q').value = A.cash.q;
+    $('c-body').innerHTML = '<tr><td colspan="8"><div class="skel" style="height:14px"></div><div class="skel mt-8" style="height:14px"></div></td></tr>';
+    api('adm_listCashback', A.cash).then(function (res) {
+      if (!res.ok) { if (!res.handled) toast(res.message); return; }
+      stamp();
+      setBadge('nav-cash', (res.counts.Approved || 0) + (res.counts.Processing || 0));
+      $('c-stats').innerHTML = [
+        ['To pay (approved + processing)', money(res.totals.toPay), 'var(--violet-600)'],
+        ['Paid this month', money(res.totals.paidMonth), 'var(--green-600)'],
+        ['Paid in total', money(res.totals.paidTotal), 'var(--green-700)']
+      ].map(function (k) { return '<div class="stat" style="cursor:default"><div class="k"><i style="background:' + k[2] + '"></i>' + esc(k[0]) + '</div><div class="v">' + esc(k[1]) + '</div></div>'; }).join('');
+      $('c-chips').innerHTML = ['All', 'Pending', 'Approved', 'Processing', 'Paid'].map(function (f) {
+        return '<button type="button" class="chip' + (A.cash.filter === f ? ' active' : '') + '" data-cf="' + f + '">' + (f === 'Pending' ? 'Pending approval' : f) + ' <span>' + (res.counts[f] || 0) + '</span></button>';
+      }).join('');
+      $('c-body').innerHTML = res.rows.map(function (r) {
+        return '<tr data-reward-row="' + esc(r.trackingId) + '"><td class="mono">' + esc(r.trackingId) + '</td><td>' + (esc(r.name) || '<span class="muted">—</span>') + '</td>' +
+          '<td>' + (esc(r.upi) || '<span class="muted">Not added</span>') + '</td><td>' + esc(money(r.amount)) + '</td><td>' + esc(r.method) + '</td>' +
+          '<td>' + rewardBadge(r.status) + '</td><td>' + (esc(r.paidOn) || '<span class="muted">—</span>') + '</td><td style="color:var(--ink-500)">' + icon('chev-right') + '</td></tr>';
+      }).join('') || '<tr><td colspan="8" class="empty">No rewards here yet. A reward appears when you approve a submission.</td></tr>';
+      $('c-pager').innerHTML = pagerHtml(res, 50);
+    });
+  }
+  $('c-chips').addEventListener('click', function (e) { var c = e.target.closest('[data-cf]'); if (c) { A.cash.filter = c.getAttribute('data-cf'); A.cash.page = 1; loadCashback(); } });
+  $('c-pager').addEventListener('click', function (e) { var b = e.target.closest('[data-page]'); if (b && !b.disabled) { A.cash.page = Number(b.getAttribute('data-page')); loadCashback(); } });
+  $('form-cash').addEventListener('submit', function (e) { e.preventDefault(); A.cash.q = $('c-q').value.trim(); A.cash.page = 1; loadCashback(); });
+  $('c-body').addEventListener('click', function (e) { var r = e.target.closest('[data-reward-row]'); if (r) openRewardPanel(r.getAttribute('data-reward-row'), loadCashback); });
+
+  /* ---------- CSV export ---------- */
+
+  document.addEventListener('click', function (e) {
+    var b = e.target.closest('[data-export]');
+    if (!b) return;
+    setLoading(b, true);
+    api('adm_exportCsv', { kind: b.getAttribute('data-export') }).then(function (res) {
+      setLoading(b, false);
+      if (!res.ok) { if (!res.handled) toast(res.message); return; }
+      var url = URL.createObjectURL(new Blob([res.csv], { type: 'text/csv;charset=utf-8' }));
+      var a = document.createElement('a'); a.href = url; a.download = res.fileName;
+      document.body.appendChild(a); a.click(); a.remove();
+      setTimeout(function () { URL.revokeObjectURL(url); }, 2000);
+      toast('CSV downloaded');
+    });
+  });
+
+  /* ---------- Gallery ---------- */
+
+  A.gal = { q: '', marketplace: '', kind: '', promoOnly: false, page: 1, items: [] };
+  function loadGallery(reset) {
+    if (reset) { A.gal.page = 1; A.gal.items = []; $('g-grid').innerHTML = ''; }
+    $('g-more').hidden = true;
+    api('adm_listPhotos', A.gal).then(function (res) {
+      if (!res.ok) { if (!res.handled) toast(res.message); return; }
+      stamp();
+      $('g-total').textContent = res.total + ' photo' + (res.total === 1 ? '' : 's');
+      var start = A.gal.items.length;
+      A.gal.items = A.gal.items.concat(res.rows);
+      $('g-grid').insertAdjacentHTML('beforeend', res.rows.map(function (u, i) {
+        return '<div class="ph" data-g="' + (start + i) + '"><div class="img" data-glb="' + (start + i) + '" id="gph-' + esc(u.uploadId) + '"><span class="spinner" style="color:var(--ink-500)"></span></div>' +
+          '<div class="cap"><b>' + esc(u.trackingId) + '</b>' + esc(u.marketplace) + ' · ' + esc(u.uploadedAt) + ' ' +
+          (u.type === 'Review Screenshot' ? '<span class="tag-shot">Screenshot</span> ' : '') + (u.promo ? '<span class="promo-tag">Promo OK</span>' : '') + '</div>' +
+          '<div class="tools"><button type="button" data-glb="' + (start + i) + '" title="View">' + icon('eye') + '</button>' +
+          '<button type="button" data-dl="' + esc(u.uploadId) + '" data-name="' + esc(u.trackingId + '_' + u.name) + '" title="Download">' + icon('download') + '</button>' +
+          '<button type="button" data-open="' + esc(u.trackingId) + '" title="Open record">' + icon('external') + '</button>' +
+          '<button type="button" class="del" data-gdel="' + (start + i) + '" title="Delete permanently">' + icon('trash') + '</button></div></div>';
+      }).join(''));
+      if (!A.gal.items.length) $('g-grid').innerHTML = '<div class="empty" style="grid-column:1/-1">No photos match.</div>';
+      $('g-more').hidden = res.page >= res.pages;
+      var queue = res.rows.slice();
+      function next() {
+        var u = queue.shift(); if (!u) return;
+        api('adm_getPhoto', { uploadId: u.uploadId, size: 'thumb' }).then(function (r) {
+          var box = $('gph-' + u.uploadId);
+          if (box) box.innerHTML = r.ok ? '<img src="' + r.dataUrl + '" alt="">' : '<span class="xs muted">Not available</span>';
+          next();
+        });
+      }
+      next(); next(); next(); next();
+    });
+  }
+  $('form-gal').addEventListener('submit', function (e) {
+    e.preventDefault();
+    A.gal.q = $('g-q').value.trim(); A.gal.marketplace = $('g-market').value; A.gal.kind = $('g-kind').value; A.gal.promoOnly = $('g-promo').checked;
+    loadGallery(true);
+  });
+  $('g-more').addEventListener('click', function () { A.gal.page++; loadGallery(false); });
+  $('g-grid').addEventListener('click', function (e) {
+    var v = e.target.closest('[data-glb]');
+    if (v) { openLightbox(A.gal.items, Number(v.getAttribute('data-glb'))); return; }
+    var dl = e.target.closest('[data-dl]');
+    if (dl) { downloadPhoto(dl.getAttribute('data-dl'), dl.getAttribute('data-name')); return; }
+    var del = e.target.closest('[data-gdel]');
+    if (del) {
+      var u = A.gal.items[Number(del.getAttribute('data-gdel'))];
+      confirmDeleteImage(u.uploadId, u.trackingId + ' / ' + u.name, function () { var el = document.querySelector('[data-g="' + del.getAttribute('data-gdel') + '"]'); if (el) el.remove(); });
+    }
+  });
+
+  /* ---------- Storage & deletion ---------- */
+
+  function loadStorage() {
+    $('st-log').innerHTML = '<tr><td colspan="6"><div class="skel" style="height:14px"></div></td></tr>';
+    api('adm_storage', {}).then(function (res) {
+      if (!res.ok) { if (!res.handled) toast(res.message); return; }
+      stamp();
+      var mb = (res.photoKb / 1024).toFixed(1);
+      if (res.storage && res.storage.limit > 0) {
+        var pct = Math.min(100, res.storage.used / res.storage.limit * 100);
+        $('st-usage').innerHTML = '<b>' + gb(res.storage.used) + '</b> of ' + gb(res.storage.limit) + ' used (' + pct.toFixed(0) + '%). Customer photos: <b>' + res.photoCount + '</b> files, about ' + mb + ' MB.';
+        $('st-meter').style.width = pct.toFixed(1) + '%';
+        $('st-meter').style.background = pct > 85 ? 'var(--red-600)' : 'var(--navy-700)';
+      } else {
+        $('st-usage').innerHTML = 'Customer photos: <b>' + res.photoCount + '</b> files, about ' + mb + ' MB.';
+        $('st-meter').style.width = '0%';
+      }
+      $('ret-rej').value = res.retention.rejectedDays;
+      $('ret-paid').value = res.retention.paidDays;
+      $('ret-due').textContent = res.dueCount ? res.dueCount + ' submission(s) due now' : 'Nothing due now';
+      $('st-log').innerHTML = res.log.map(function (l) {
+        return '<tr style="cursor:default"><td>' + esc(l.at) + '</td><td class="mono">' + esc(l.trackingId) + '</td><td>' + esc(l.what) + '</td><td>' + esc(l.files) + '</td><td>' + esc(l.by) + '</td><td>' +
+          (l.note === 'trashed' ? 'Moved to trash' : l.note === 'deleted' ? 'Deleted permanently' : esc(l.note)) + '</td></tr>';
+      }).join('') || '<tr><td colspan="6" class="empty">Nothing deleted yet.</td></tr>';
+    });
+  }
+  $('form-ret').addEventListener('submit', function (e) {
+    e.preventDefault();
+    var b = e.submitter || this.querySelector('[type=submit]');
+    setLoading(b, true);
+    api('adm_saveRetention', { rejectedDays: $('ret-rej').value, paidDays: $('ret-paid').value }).then(function (res) {
+      setLoading(b, false);
+      if (res.ok) { toast('Retention saved'); $('ret-due').textContent = res.dueCount ? res.dueCount + ' submission(s) due now' : 'Nothing due now'; }
+      else if (!res.handled) toast(res.message);
+    });
+  });
+  $('ret-run').addEventListener('click', function () {
+    var b = this;
+    modal({
+      title: 'Run automatic deletion now?',
+      body: '<p class="small" style="margin-top:0">Photos of submissions past the retention period are deleted permanently from Google Drive. Records stay.</p>',
+      confirm: 'Run now', cls: 'btn-danger',
+      onConfirm: function () {
+        return api('adm_runRetention', {}).then(function (res) {
+          if (res.ok) { toast('Processed ' + res.result.processed + ' submission(s)' + (res.result.remaining ? ', ' + res.result.remaining + ' left for tonight' : '')); loadStorage(); return true; }
+          if (!res.handled) toast(res.message);
+          return !!res.handled;
+        });
+      }
+    });
+  });
+
+  /* ---------- Activity log ---------- */
+
+  A.act = { q: '', page: 1 };
+  function loadActivity() {
+    $('a-q').value = A.act.q;
+    $('a-body').innerHTML = '<tr><td colspan="6"><div class="skel" style="height:14px"></div><div class="skel mt-8" style="height:14px"></div></td></tr>';
+    api('adm_listActivity', A.act).then(function (res) {
+      if (!res.ok) { if (!res.handled) toast(res.message); return; }
+      stamp();
+      $('a-body').innerHTML = res.rows.map(function (a) {
+        return '<tr' + (a.trackingId ? ' data-open="' + esc(a.trackingId) + '"' : ' style="cursor:default"') + '><td>' + esc(a.at) + '</td><td class="mono">' + (esc(a.trackingId) || '<span class="muted">—</span>') + '</td>' +
+          '<td>' + esc(a.action) + '</td><td>' + (a.next ? esc(SHORT[a.prev] || a.prev || '—') + ' → ' + esc(SHORT[a.next] || a.next) : '<span class="muted">—</span>') + '</td>' +
+          '<td>' + esc(a.actor) + '</td><td style="white-space:normal;max-width:280px">' + esc(a.note) + '</td></tr>';
+      }).join('') || '<tr><td colspan="6" class="empty">No activity found.</td></tr>';
+      $('a-pager').innerHTML = pagerHtml(res, 50);
+    });
+  }
+  $('form-act').addEventListener('submit', function (e) { e.preventDefault(); A.act.q = $('a-q').value.trim(); A.act.page = 1; loadActivity(); });
+  $('a-pager').addEventListener('click', function (e) { var b = e.target.closest('[data-page]'); if (b && !b.disabled) { A.act.page = Number(b.getAttribute('data-page')); loadActivity(); } });
+
+  /* ---------- App settings ---------- */
+
+  function loadAppSettings() {
+    $('app-fields').innerHTML = '<div class="skel" style="height:40px"></div>';
+    api('adm_getSettings', {}).then(function (res) {
+      if (!res.ok) { if (!res.handled) toast(res.message); return; }
+      var s = res.settings;
+      $('app-fields').innerHTML = Object.keys(s).map(function (k) {
+        var f = s[k], id = 'set-' + k;
+        if (f.type === 'bool') {
+          return '<label class="check full"><input type="checkbox" id="' + id + '" data-key="' + k + '"' + (String(f.value).toUpperCase() === 'TRUE' ? ' checked' : '') + '><span>' + esc(f.label) + '</span></label>';
+        }
+        if (k === 'REPLY_TEMPLATES') {
+          return '<div class="field full"><label class="label" for="' + id + '">' + esc(f.label) + '</label><textarea class="textarea" id="' + id + '" data-key="' + k + '" maxlength="2000">' + esc(f.value) + '</textarea></div>';
+        }
+        return '<div class="field' + (f.type === 'url' ? ' full' : '') + '"><label class="label" for="' + id + '">' + esc(f.label) + '</label><input class="input" id="' + id + '" data-key="' + k + '" ' +
+          (f.type === 'int' ? 'type="number" step="1"' : 'type="text"') + ' value="' + esc(f.value) + '"' + (f.type === 'url' ? ' placeholder="https://trivafeedback.in/"' : '') + '></div>';
+      }).join('');
+    });
+  }
+  $('form-app').addEventListener('submit', function (e) {
+    e.preventDefault();
+    var values = {};
+    $('app-fields').querySelectorAll('[data-key]').forEach(function (el) { values[el.getAttribute('data-key')] = el.type === 'checkbox' ? el.checked : el.value; });
+    var b = $('btn-app');
+    $('app-error').hidden = true;
+    setLoading(b, true);
+    api('adm_saveSettings', { values: values }).then(function (res) {
+      setLoading(b, false);
+      if (res.ok) toast('Settings saved');
+      else if (!res.handled) { $('app-error').querySelector('div').textContent = res.message; $('app-error').hidden = false; }
     });
   });
 

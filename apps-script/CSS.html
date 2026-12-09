@@ -272,6 +272,15 @@
   .timeline li:last-child::after { display: none; }
   .timeline .when { color: var(--ink-500); font-size: 12.5px; }
 
+  /* Message thread */
+  .thread { display: flex; flex-direction: column; gap: 10px; max-height: 360px; overflow-y: auto; }
+  .bubble { max-width: 85%; padding: 8px 12px; border-radius: 12px; font-size: 14px; }
+  .bubble .who { font-size: 11.5px; font-weight: 600; color: var(--ink-500); margin-bottom: 2px; }
+  .bubble .txt { white-space: pre-wrap; word-break: break-word; }
+  .bubble .when { font-size: 11px; color: var(--ink-500); margin-top: 4px; }
+  .bubble.from-admin { align-self: flex-start; background: var(--navy-50); border-bottom-left-radius: 4px; }
+  .bubble.from-me { align-self: flex-end; background: var(--green-50); border-bottom-right-radius: 4px; }
+
   /* Skeleton loading */
   .skel { background: linear-gradient(90deg, #EEF0F3 25%, #F6F7F9 50%, #EEF0F3 75%); background-size: 200% 100%; animation: sh 1.2s infinite; border-radius: 8px; }
   @keyframes sh { from { background-position: 200% 0; } to { background-position: -200% 0; } }

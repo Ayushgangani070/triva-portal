@@ -11,6 +11,21 @@ Backend (Google Apps Script): saves data in your Google Sheet and photos in your
 
 Until the Google part is connected, the site runs in **DEMO MODE**: sample data, saved only in your own browser. Demo admin password: `demo1234`.
 
+## Features
+
+| Area | What it does |
+| --- | --- |
+| Customer portal | 3-step wizard, photos shrunk in the phone before upload, consent, Tracking ID + private link |
+| Tracking page | Status timeline, admin messages and replies, add photos when asked, UPI ID for reward, reward status |
+| Admin – Dashboard | Summary cards, needs-attention list, 30-day chart, storage |
+| Admin – Submissions | Search, filters, 50 per page, CSV export, record page with verification actions |
+| Admin – Messages | Two-way inbox with unread counts and quick replies |
+| Admin – Cashback | Approve reward, mark processing, mark paid (manual – the app never moves money), CSV export |
+| Admin – Photo Gallery | All photos, filters (marketplace, type, promo consent), view, download, delete |
+| Admin – Storage & Deletion | Permanent Drive deletion (Drive API), deletion log, automatic retention |
+| Admin – Activity Log | Every admin, customer and rule action |
+| Admin – Settings | Reward amount, limits, review time, quick replies, pause submissions, password |
+
 ---
 
 ## Connect the Google part (one time, about 10 minutes)
