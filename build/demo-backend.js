@@ -345,12 +345,12 @@
       if (r.status === 'Paid') { if (a.action !== 'save') return err('STATE', 'This reward is already paid.'); r.remarks = a.remarks || ''; save(d); return { ok: true, cashback: cbView(s) }; }
       var amount = a.amount === undefined || a.amount === '' ? r.amount : Number(a.amount);
       if (!(amount > 0) || amount > 100000) return err('AMOUNT', 'Enter a reward amount between ₹1 and ₹1,00,000.');
-      var method = a.method || r.method, next = r.status, pd = null;
+      var method = 'UPI', next = r.status, pd = null;
       if (a.action === 'approve') { if (r.status !== 'Pending') return err('STATE', 'Reward is already approved.'); next = 'Approved'; }
       if (a.action === 'processing') { if (r.status !== 'Approved') return err('STATE', 'Approve the reward first.'); next = 'Processing'; }
       if (a.action === 'paid') {
         if (r.status !== 'Approved' && r.status !== 'Processing') return err('STATE', 'Approve the reward first.');
-        if (method === 'UPI' && !r.upi) return err('UPI', 'The customer has not added a UPI ID yet. Choose another method or wait.');
+        if (!r.upi) return err('UPI', 'The customer has not added a UPI ID yet. Send them a message, then mark it paid once they add it.');
         pd = a.paymentDate ? new Date(a.paymentDate + 'T12:00:00') : new Date();
         if (isNaN(pd.getTime()) || pd.getTime() > Date.now() + 86400000) return err('DATE', 'Payment date cannot be in the future.');
         next = 'Paid';
@@ -359,7 +359,7 @@
       if (pd) r.paidOn = pd.getTime();
       if (next !== r.status) {
         var subTo = next === 'Processing' ? S.PROCESSING : next === 'Paid' ? S.PAID : null;
-        s.hist.push({ action: 'Reward ' + next.toLowerCase() + ' (₹' + amount + ', ' + method + ')', prev: subTo ? s.status : '', next: subTo || '', ts: Date.now(), actor: 'admin', note: r.remarks });
+        s.hist.push({ action: 'Reward ' + next.toLowerCase() + ' (₹' + amount + ' via UPI)', prev: subTo ? s.status : '', next: subTo || '', ts: Date.now(), actor: 'admin', note: r.remarks });
         if (subTo) s.status = subTo;
         r.status = next;
       }

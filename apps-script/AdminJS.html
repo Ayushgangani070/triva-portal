@@ -381,7 +381,7 @@
       (cb ? '<button type="button" class="btn btn-outline btn-sm" data-reward="1">Manage reward</button>' : '') + '</h3>' +
       (cb ? '<dl class="kv2"><dt>Status</dt><dd>' + rewardBadge(cb.status) + '</dd><dt>Amount</dt><dd>\u20b9' + esc(cb.amount) + '</dd>' +
         '<dt>UPI ID</dt><dd>' + (esc(cb.upi) || '<span class="muted">Not added yet</span>') + (cb.upiName ? ' <span class="muted">(' + esc(cb.upiName) + ')</span>' : '') + '</dd>' +
-        (cb.paidOn ? '<dt>Paid on</dt><dd>' + esc(cb.paidOn) + ' \u00b7 ' + esc(cb.method) + (cb.reference ? ' \u00b7 ' + esc(cb.reference) : '') + '</dd>' : '') + '</dl>'
+        (cb.paidOn ? '<dt>Paid on</dt><dd>' + esc(cb.paidOn) + ' \u00b7 UPI' + (cb.reference ? ' \u00b7 ' + esc(cb.reference) : '') + '</dd>' : '') + '</dl>'
         : '<p class="small muted mb-0">A reward record is created when you approve the submission.</p>') + '</div>';
     var msgPanel = '<div class="panel"><h3>Conversation</h3><div class="thread" id="r-thread">' + threadHtml(r.messages) + '</div>' +
       '<div class="mt-8">' + templatesSelect(r.templates, 'r-tpl') + '<textarea class="textarea mt-8" id="r-msg" maxlength="1000" placeholder="Write to the customer" style="min-height:70px"></textarea>' +
@@ -709,16 +709,14 @@
       var paid = c.status === 'Paid';
       var today = new Date();
       var todayStr = today.getFullYear() + '-' + ('0' + (today.getMonth() + 1)).slice(-2) + '-' + ('0' + today.getDate()).slice(-2);
-      var methods = ['UPI', 'Bank transfer', 'Marketplace coupon', 'Other'];
       var root = $('modal-root');
       root.innerHTML = '<div class="modal-bg"><div class="modal wide" role="dialog" aria-modal="true"><header><h3>Reward · ' + esc(trackingId) + ' ' + rewardBadge(c.status) + '</h3></header><div class="body">' +
         '<p class="small" style="margin-top:0">' + esc(c.name || 'Customer') + ' · +91 ' + esc(c.mobile) + '<br>UPI: <b>' + (esc(c.upi) || '<span class="muted">not added yet</span>') + '</b>' + (c.upiName ? ' (' + esc(c.upiName) + ')' : '') +
         (c.upi ? ' <a href="#" id="rw-copy-upi">Copy</a>' : '') + '</p>' +
         '<div class="reward-grid">' +
         '<div class="field"><label class="label" for="rw-amount">Reward amount (₹)</label><input class="input" id="rw-amount" type="number" min="1" step="1" value="' + esc(c.amount) + '"' + (paid ? ' disabled' : '') + '></div>' +
-        '<div class="field"><label class="label" for="rw-method">Payment method</label><select class="input" id="rw-method"' + (paid ? ' disabled' : '') + '>' +
-          methods.map(function (m) { return '<option' + (m === c.method ? ' selected' : '') + '>' + m + '</option>'; }).join('') + '</select></div>' +
-        '<div class="field"><label class="label" for="rw-ref">UPI / payment reference <span class="opt">(optional)</span></label><input class="input" id="rw-ref" maxlength="60" value="' + esc(c.reference) + '"' + (paid ? ' disabled' : '') + '></div>' +
+        '<div class="field"><span class="label">Payment method</span><div class="input" style="background:var(--surface);display:flex;align-items:center">UPI only</div></div>' +
+        '<div class="field"><label class="label" for="rw-ref">UPI transaction ID <span class="opt">(optional)</span></label><input class="input" id="rw-ref" maxlength="60" value="' + esc(c.reference) + '"' + (paid ? ' disabled' : '') + '></div>' +
         '<div class="field"><label class="label" for="rw-date">Payment date</label><input class="input" id="rw-date" type="date" max="' + todayStr + '" value="' + esc(c.paymentDate || todayStr) + '"' + (paid ? ' disabled' : '') + '></div>' +
         '<div class="field full"><label class="label" for="rw-remarks">Admin remarks <span class="opt">(private)</span></label><textarea class="textarea" id="rw-remarks" maxlength="300" style="min-height:60px">' + esc(c.remarks) + '</textarea></div>' +
         '</div><div id="rw-error" class="notice notice-error" hidden style="margin-bottom:8px"><i data-icon="alert"></i><div></div></div></div>' +
@@ -739,7 +737,7 @@
         var action = b.getAttribute('data-rw');
         var payload = { trackingId: trackingId, action: action, expectedStatus: c.status, remarks: $('rw-remarks').value };
         if (!paid) {
-          payload.amount = $('rw-amount').value; payload.method = $('rw-method').value;
+          payload.amount = $('rw-amount').value;
           payload.reference = $('rw-ref').value; payload.paymentDate = $('rw-date').value;
         }
         var run = function () {
@@ -753,7 +751,7 @@
         };
         if (action === 'paid') {
           if (!window.confirm) { run(); return; }
-          var sure = '<b>' + esc(money(payload.amount)) + '</b> by ' + esc(payload.method) + (payload.reference ? ' (ref ' + esc(payload.reference) + ')' : '') + ' on ' + esc(payload.paymentDate);
+          var sure = '<b>' + esc(money(payload.amount)) + '</b> by UPI to ' + esc(c.upi || '(no UPI ID yet)') + (payload.reference ? ' (ref ' + esc(payload.reference) + ')' : '') + ' on ' + esc(payload.paymentDate);
           var box2 = $('rw-error');
           if (!b.getAttribute('data-sure')) {
             box2.className = 'notice notice-warn'; box2.querySelector('div').innerHTML = 'Confirm payment: ' + sure + '. Click <b>Mark as Paid</b> again to save. The amount is locked after this.';
@@ -831,7 +829,7 @@
   A.cash = { filter: 'All', q: '', page: 1 };
   function loadCashback() {
     $('c-q').value = A.cash.q;
-    $('c-body').innerHTML = '<tr><td colspan="8"><div class="skel" style="height:14px"></div><div class="skel mt-8" style="height:14px"></div></td></tr>';
+    $('c-body').innerHTML = '<tr><td colspan="7"><div class="skel" style="height:14px"></div><div class="skel mt-8" style="height:14px"></div></td></tr>';
     api('adm_listCashback', A.cash).then(function (res) {
       if (!res.ok) { if (!res.handled) toast(res.message); return; }
       stamp();
@@ -846,9 +844,9 @@
       }).join('');
       $('c-body').innerHTML = res.rows.map(function (r) {
         return '<tr data-reward-row="' + esc(r.trackingId) + '"><td class="mono">' + esc(r.trackingId) + '</td><td>' + (esc(r.name) || '<span class="muted">—</span>') + '</td>' +
-          '<td>' + (esc(r.upi) || '<span class="muted">Not added</span>') + '</td><td>' + esc(money(r.amount)) + '</td><td>' + esc(r.method) + '</td>' +
+          '<td>' + (esc(r.upi) || '<span class="muted">Not added</span>') + '</td><td>' + esc(money(r.amount)) + '</td>' +
           '<td>' + rewardBadge(r.status) + '</td><td>' + (esc(r.paidOn) || '<span class="muted">—</span>') + '</td><td style="color:var(--ink-500)">' + icon('chev-right') + '</td></tr>';
-      }).join('') || '<tr><td colspan="8" class="empty">No rewards here yet. A reward appears when you approve a submission.</td></tr>';
+      }).join('') || '<tr><td colspan="7" class="empty">No rewards here yet. A reward appears when you approve a submission.</td></tr>';
       $('c-pager').innerHTML = pagerHtml(res, 50);
     });
   }

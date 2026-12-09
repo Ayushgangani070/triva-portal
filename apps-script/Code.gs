@@ -1688,7 +1688,7 @@ function adm_listCashback(req) {
 
 /**
  * req = { session, trackingId, action: 'save'|'approve'|'processing'|'paid',
- *         amount, method, reference, paymentDate (yyyy-MM-dd), remarks }
+ *         amount, reference (UPI transaction ID), paymentDate (yyyy-MM-dd), remarks }  – always UPI
  */
 function adm_rewardAction(req) {
   return safe_(function () {
@@ -1709,9 +1709,7 @@ function adm_rewardAction(req) {
       var set = function (col, v) { sh.getRange(cb._row, COL['Cashback'][col]).setValue(v); };
       var now = new Date();
 
-      var methods = ['UPI', 'Bank transfer', 'Marketplace coupon', 'Other'];
-      var method = req.method === undefined ? cb['Payment Method'] : String(req.method);
-      if (methods.indexOf(method) < 0) throw userError_('METHOD', 'Choose a payment method.');
+      var method = 'UPI'; // Cashback is always paid by UPI.
       var reference = req.reference === undefined ? cb['Payment Reference'] : cleanText_(req.reference, 60);
       var remarks = req.remarks === undefined ? cb['Remarks'] : cleanText_(req.remarks, 300);
 
@@ -1728,7 +1726,7 @@ function adm_rewardAction(req) {
         if (action === 'processing') { if (cur !== 'Approved') throw userError_('STATE', 'Approve the reward first.'); next = 'Processing'; }
         if (action === 'paid') {
           if (cur !== 'Approved' && cur !== 'Processing') throw userError_('STATE', 'Approve the reward first.');
-          if (method === 'UPI' && !cb['UPI ID']) throw userError_('UPI', 'The customer has not added a UPI ID yet. Choose another method or wait.');
+          if (!cb['UPI ID']) throw userError_('UPI', 'The customer has not added a UPI ID yet. Send them a message, then mark it paid once they add it.');
           next = 'Paid';
         }
         var pd = null;
@@ -1747,7 +1745,7 @@ function adm_rewardAction(req) {
           cs.getRange(c._row, COL['Customers']['Last Updated']).setValue(now);
         }
         if (next !== cur) {
-          logActivity_(c['Tracking ID'], 'Reward ' + next.toLowerCase() + ' (₹' + amount + ', ' + method + ')',
+          logActivity_(c['Tracking ID'], 'Reward ' + next.toLowerCase() + ' (₹' + amount + ' via UPI)',
             subTo ? c['Status'] : '', subTo || '', 'admin', remarks);
         }
       }
