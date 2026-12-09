@@ -1,0 +1,468 @@
+<script>
+  /* ===== Triva Solution – customer portal (welcome, 3-step wizard, confirmation) ===== */
+
+  var L = BOOT.limits;
+  var S = {
+    draftId: null,     // temporary upload folder id from the server
+    details: null,     // validated step-1 details
+    photos: [],        // { id, kind, file, url, status, key, error, fatal, payload, removed }
+    busy: false,       // an upload is running
+    submitting: false,
+    submitted: false,
+    seq: 0,
+    current: 'welcome',
+    beforePrivacy: 'welcome'
+  };
+
+  /* ---------- Navigation ---------- */
+
+  function show(name) {
+    document.querySelectorAll('.screen').forEach(function (s) { s.classList.remove('active'); });
+    $('screen-' + name).classList.add('active');
+    S.current = name;
+    window.scrollTo(0, 0);
+    if (name === 'feedback') fillSummary();
+  }
+
+  document.addEventListener('click', function (e) {
+    var go = e.target.closest('[data-go]');
+    if (go) { e.preventDefault(); show(go.getAttribute('data-go')); }
+    var pv = e.target.closest('.privacy-link, #link-privacy-1');
+    if (pv) { e.preventDefault(); S.beforePrivacy = S.current; show('privacy'); }
+  });
+  $('privacy-back').addEventListener('click', function () { show(S.beforePrivacy); });
+
+  /* ---------- Welcome ---------- */
+
+  function initWelcome() {
+    if (!BOOT.accepting) {
+      $('paused-note').hidden = false;
+      $('btn-start').disabled = true;
+    }
+    $('btn-start').addEventListener('click', function () { show('details'); });
+    $('link-track').href = BOOT.appUrl ? BOOT.appUrl + '?view=track' : '#';
+    if (BOOT.contact) $('contact-line').textContent = ' · ' + BOOT.contact;
+    document.querySelectorAll('.review-time').forEach(function (el) { el.textContent = BOOT.reviewTime || '2-3 days'; });
+    if (!L.maxShots) $('card-shot').hidden = true;
+  }
+
+  /* ---------- Step 1: details ---------- */
+
+  function normaliseMobile(v) {
+    var m = String(v || '').replace(/\D/g, '');
+    if (m.length === 12 && m.indexOf('91') === 0) m = m.slice(2);
+    if (m.length === 11 && m.charAt(0) === '0') m = m.slice(1);
+    return m;
+  }
+
+  function readDetails() {
+    var mp = document.querySelector('input[name="marketplace"]:checked');
+    return {
+      marketplace: mp ? mp.value : '',
+      marketplaceOther: $('in-other').value.trim(),
+      orderId: $('in-order').value.toUpperCase().replace(/\s+/g, ''),
+      mobile: normaliseMobile($('in-mobile').value),
+      name: $('in-name').value.trim()
+    };
+  }
+
+  function validateDetails(d) {
+    var ok = true;
+    var first = null;
+    function check(fieldId, bad, msg) {
+      setFieldError($(fieldId), bad ? msg : '');
+      if (bad) { ok = false; if (!first) first = $(fieldId); }
+    }
+    check('f-marketplace', !d.marketplace, 'Please choose where you bought from.');
+    if (d.marketplace === 'Other') check('f-other', !d.marketplaceOther, 'Please tell us where you bought from.');
+    check('f-order', !/^[A-Z0-9-]{6,30}$/.test(d.orderId), 'Please enter a valid order ID (6 to 30 letters or numbers).');
+    check('f-mobile', !/^[6-9]\d{9}$/.test(d.mobile), 'Please enter a valid 10-digit mobile number.');
+    if (first) first.scrollIntoView({ behavior: 'smooth', block: 'center' });
+    return ok;
+  }
+
+  var FIELD_FOR_CODE = { MARKETPLACE: 'f-marketplace', MARKETPLACE_OTHER: 'f-other', ORDER: 'f-order', MOBILE: 'f-mobile' };
+
+  function initDetails() {
+    document.querySelectorAll('input[name="marketplace"]').forEach(function (r) {
+      r.addEventListener('change', function () {
+        $('f-other').hidden = r.value !== 'Other' || !r.checked;
+        setFieldError($('f-marketplace'), '');
+      });
+    });
+    $('in-mobile').addEventListener('input', function () {
+      this.value = this.value.replace(/[^\d]/g, '').slice(0, 12);
+      setFieldError($('f-mobile'), '');
+    });
+    $('in-order').addEventListener('input', function () { setFieldError($('f-order'), ''); $('dup-box').hidden = true; });
+    $('in-order').addEventListener('blur', function () { this.value = this.value.toUpperCase().trim(); });
+    $('in-other').addEventListener('input', function () { setFieldError($('f-other'), ''); });
+
+    $('form-details').addEventListener('submit', function (e) {
+      e.preventDefault();
+      onDetailsContinue();
+    });
+  }
+
+  function onDetailsContinue() {
+    $('dup-box').hidden = true;
+    $('details-error').hidden = true;
+    var d = readDetails();
+    if (!validateDetails(d)) return;
+
+    var btn = $('btn-details');
+    setLoading(btn, true);
+    var req = Object.assign({}, d, { draftId: S.draftId });
+    callServer('api_checkDetails', req).then(function (res) {
+      setLoading(btn, false);
+      if (res.ok) {
+        S.draftId = res.draftId;
+        S.details = d;
+        renderGrid('product');
+        renderGrid('screenshot');
+        updateSummary();
+        show('photos');
+        return;
+      }
+      if (res.code === 'DUPLICATE') {
+        $('dup-msg').textContent = res.message;
+        var link = $('dup-link');
+        link.hidden = !(res.canTrack && res.trackUrl);
+        if (res.canTrack) link.href = res.trackUrl;
+        $('dup-box').hidden = false;
+        return;
+      }
+      if (FIELD_FOR_CODE[res.code]) { setFieldError($(FIELD_FOR_CODE[res.code]), res.message); return; }
+      showBox('details-error', res.message);
+    });
+  }
+
+  function showBox(id, msg) {
+    var box = $(id);
+    box.querySelector('div').textContent = msg;
+    box.hidden = false;
+    box.scrollIntoView({ behavior: 'smooth', block: 'center' });
+  }
+
+  /* ---------- Step 2: photos ---------- */
+
+  function maxFor(kind) { return kind === 'product' ? L.maxProduct : L.maxShots; }
+  function photosOf(kind) { return S.photos.filter(function (p) { return p.kind === kind; }); }
+
+  var STATE_HTML = {
+    queued: function () { return 'Waiting'; },
+    preparing: function () { return '<span class="spinner"></span>Preparing'; },
+    uploading: function () { return '<span class="spinner"></span>Uploading'; },
+    saved: function () { return icon('check') + 'Saved'; },
+    failed: function (p) { return p.fatal ? 'Not supported' : icon('retry') + 'Retry'; }
+  };
+
+  function tileHtml(p) {
+    return '<div class="tile" id="tile-' + p.id + '">' +
+      '<img src="' + p.url + '" alt="Selected photo" data-view="' + p.id + '" onerror="this.outerHTML=\'<div class=noimg>Preview not available</div>\'">' +
+      '<button class="remove" type="button" data-remove="' + p.id + '" aria-label="Remove photo">' + icon('x') + '</button>' +
+      '<div class="state ' + p.status + '" data-retry="' + p.id + '">' + STATE_HTML[p.status](p) + '</div>' +
+      '</div>';
+  }
+
+  function renderGrid(kind) {
+    var grid = $(kind === 'product' ? 'grid-product' : 'grid-shot');
+    var list = photosOf(kind);
+    var max = maxFor(kind);
+    var html = list.map(tileHtml).join('');
+    if (list.length < max) {
+      html += '<label class="tile add">' +
+        '<input type="file" accept="image/*" ' + (kind === 'product' && max - list.length > 1 ? 'multiple ' : '') + 'data-kind="' + kind + '" aria-label="Add photo">' +
+        icon('image-plus') + '<span>Add photo</span></label>';
+    }
+    grid.innerHTML = html;
+    $(kind === 'product' ? 'count-product' : 'count-shot').textContent = list.length + ' / ' + max;
+  }
+
+  function setState(p, status) {
+    p.status = status;
+    var tile = $('tile-' + p.id);
+    if (!tile) return;
+    var st = tile.querySelector('.state');
+    st.className = 'state ' + status;
+    st.innerHTML = STATE_HTML[status](p);
+  }
+
+  function addFiles(kind, fileList) {
+    var max = maxFor(kind);
+    var room = max - photosOf(kind).length;
+    var files = Array.prototype.slice.call(fileList || []);
+    if (files.length > room) {
+      toast(kind === 'product' ? 'You can add up to ' + max + ' product photos.' : 'You can add up to ' + max + ' screenshot' + (max === 1 ? '.' : 's.'));
+      files = files.slice(0, room);
+    }
+    files.forEach(function (file) {
+      var looksLikeImage = /^image\//.test(file.type) || /\.(jpe?g|png|webp|heic|heif)$/i.test(file.name || '');
+      if (!looksLikeImage) { toast('Please choose a JPG, PNG or WEBP photo.'); return; }
+      if (file.size > L.maxOriginalMb * 1024 * 1024) { toast('This photo is too large. Please choose a smaller one.'); return; }
+      S.photos.push({ id: ++S.seq, kind: kind, file: file, url: URL.createObjectURL(file), status: 'queued' });
+    });
+    renderGrid(kind);
+    updateSummary();
+    pump();
+  }
+
+  /** Uploads one photo at a time: gentler on slow mobile data and on Apps Script limits. */
+  function pump() {
+    if (S.busy) return;
+    var p = S.photos.find(function (x) { return x.status === 'queued'; });
+    if (!p) { updateSummary(); return; }
+    S.busy = true;
+    setState(p, 'preparing');
+    updateSummary();
+
+    var prep = p.payload ? Promise.resolve(p.payload) : compressImage(p.file);
+    prep.then(function (payload) {
+      p.payload = payload;
+      if (p.removed) return null;
+      setState(p, 'uploading');
+      return callServer('api_uploadPhoto', { draftId: S.draftId, kind: p.kind, mimeType: payload.mime, data: payload.data });
+    }).then(function (res) {
+      if (!res) return;
+      if (p.removed) {
+        if (res.ok) callServer('api_removePhoto', { draftId: S.draftId, key: res.key });
+        return;
+      }
+      if (res.ok) {
+        p.key = res.key;
+        p.payload = null;
+        setState(p, 'saved');
+      } else if (res.code === 'DRAFT_EXPIRED') {
+        sessionExpired();
+      } else {
+        p.error = res.message;
+        p.fatal = res.code === 'TYPE' || res.code === 'LIMIT' || res.code === 'SIZE' || res.code === 'KIND';
+        setState(p, 'failed');
+        toast(res.message);
+      }
+    }).catch(function () {
+      p.fatal = true;
+      p.error = 'This photo could not be read. Please choose a JPG or PNG photo.';
+      setState(p, 'failed');
+      toast(p.error);
+    }).then(function () {
+      S.busy = false;
+      updateSummary();
+      pump();
+    });
+  }
+
+  /** Shrinks a photo to IMAGE_MAX_PX and re-encodes as JPEG under MAX_UPLOAD_KB. */
+  function compressImage(file) {
+    return new Promise(function (resolve, reject) {
+      var src = URL.createObjectURL(file);
+      var img = new Image();
+      img.onload = function () {
+        try {
+          var maxBytes = L.maxUploadKb * 1024 * 0.95;
+          var longest = L.imageMaxPx;
+          var out = null;
+          for (var round = 0; round < 4 && !out; round++) {
+            var scale = Math.min(1, longest / Math.max(img.naturalWidth, img.naturalHeight));
+            var w = Math.max(1, Math.round(img.naturalWidth * scale));
+            var h = Math.max(1, Math.round(img.naturalHeight * scale));
+            var canvas = document.createElement('canvas');
+            canvas.width = w; canvas.height = h;
+            var ctx = canvas.getContext('2d');
+            ctx.fillStyle = '#FFFFFF';
+            ctx.fillRect(0, 0, w, h);
+            ctx.drawImage(img, 0, 0, w, h);
+            for (var q = 0.82; q >= 0.5; q -= 0.08) {
+              var dataUrl = canvas.toDataURL('image/jpeg', q);
+              var b64 = dataUrl.slice(dataUrl.indexOf(',') + 1);
+              if (b64.length * 0.75 <= maxBytes) { out = { mime: 'image/jpeg', data: b64 }; break; }
+            }
+            longest = Math.round(longest * 0.75);
+          }
+          URL.revokeObjectURL(src);
+          if (out) resolve(out); else reject(new Error('too large'));
+        } catch (err) {
+          URL.revokeObjectURL(src);
+          reject(err);
+        }
+      };
+      img.onerror = function () { URL.revokeObjectURL(src); reject(new Error('decode')); };
+      img.src = src;
+    });
+  }
+
+  function removePhoto(id) {
+    var p = S.photos.find(function (x) { return x.id === id; });
+    if (!p) return;
+    if (p.status === 'preparing' || p.status === 'uploading') {
+      p.removed = true;
+    } else if (p.status === 'saved' && p.key) {
+      callServer('api_removePhoto', { draftId: S.draftId, key: p.key });
+    }
+    URL.revokeObjectURL(p.url);
+    S.photos = S.photos.filter(function (x) { return x !== p; });
+    renderGrid(p.kind);
+    updateSummary();
+  }
+
+  function retryPhoto(id) {
+    var p = S.photos.find(function (x) { return x.id === id; });
+    if (!p || p.status !== 'failed') return;
+    if (p.fatal) { toast(p.error || 'Please remove this photo and choose another.'); return; }
+    setState(p, 'queued');
+    pump();
+  }
+
+  function uploadStats() {
+    var st = { total: S.photos.length, saved: 0, pending: 0, failed: 0, productSaved: 0 };
+    S.photos.forEach(function (p) {
+      if (p.status === 'saved') { st.saved++; if (p.kind === 'product') st.productSaved++; }
+      else if (p.status === 'failed') st.failed++;
+      else st.pending++;
+    });
+    return st;
+  }
+
+  function updateSummary() {
+    var st = uploadStats();
+    var text;
+    if (!st.total) text = 'No photos added yet';
+    else if (st.failed) text = st.failed + ' photo' + (st.failed > 1 ? 's' : '') + ' could not be uploaded. Tap Retry or remove ' + (st.failed > 1 ? 'them.' : 'it.');
+    else if (st.pending) text = 'Uploading… ' + st.saved + ' of ' + st.total + ' saved';
+    else text = 'All ' + st.total + ' photo' + (st.total > 1 ? 's' : '') + ' saved';
+    $('upload-summary').textContent = text;
+    $('upload-bar').style.width = (st.total ? Math.round(st.saved / st.total * 100) : 0) + '%';
+    $('btn-photos').disabled = !(st.productSaved >= 1 && st.pending === 0 && st.failed === 0);
+  }
+
+  function initPhotos() {
+    ['grid-product', 'grid-shot'].forEach(function (gid) {
+      var grid = $(gid);
+      grid.addEventListener('change', function (e) {
+        var input = e.target;
+        if (input && input.type === 'file') { addFiles(input.getAttribute('data-kind'), input.files); }
+      });
+      grid.addEventListener('click', function (e) {
+        var rm = e.target.closest('[data-remove]');
+        if (rm) { e.preventDefault(); removePhoto(Number(rm.getAttribute('data-remove'))); return; }
+        var rt = e.target.closest('.state.failed');
+        if (rt) { retryPhoto(Number(rt.getAttribute('data-retry'))); return; }
+        var v = e.target.closest('[data-view]');
+        if (v) openViewer(v.getAttribute('src'));
+      });
+    });
+    $('btn-photos').addEventListener('click', function () { show('feedback'); });
+  }
+
+  function openViewer(src) {
+    $('viewer-img').src = src;
+    $('viewer').hidden = false;
+  }
+  $('viewer-close').addEventListener('click', function () { $('viewer').hidden = true; });
+  $('viewer').addEventListener('click', function (e) { if (e.target.id === 'viewer') $('viewer').hidden = true; });
+
+  function sessionExpired() {
+    toast('Your session expired. Please add your photos again.', 4500);
+    S.draftId = null;
+    S.photos.forEach(function (p) { URL.revokeObjectURL(p.url); });
+    S.photos = [];
+    S.busy = false;
+    show('details');
+  }
+
+  /* ---------- Step 3: feedback & submit ---------- */
+
+  function fillSummary() {
+    var d = S.details || {};
+    var mp = d.marketplace === 'Other' ? (d.marketplaceOther || 'Other') : d.marketplace;
+    $('sum-order').innerHTML = esc(mp) + ' · <b>' + esc(d.orderId) + '</b>';
+    var p = photosOf('product').length, s = photosOf('screenshot').length;
+    $('sum-photos').textContent = p + ' photo' + (p === 1 ? '' : 's') + (s ? ' · ' + s + ' screenshot' + (s === 1 ? '' : 's') : '');
+  }
+
+  function initFeedback() {
+    $('in-feedback').addEventListener('input', function () { $('fb-count').textContent = this.value.length; });
+    $('in-consent').addEventListener('change', function () { if (this.checked) $('submit-error').hidden = true; });
+    $('btn-submit').addEventListener('click', submit);
+  }
+
+  function submit() {
+    if (S.submitting) return;
+    $('submit-error').hidden = true;
+    if (!$('in-consent').checked) { showBox('submit-error', 'Please tick the box to agree before submitting.'); return; }
+    var st = uploadStats();
+    if (st.productSaved < 1 || st.pending || st.failed) { showBox('submit-error', 'Please wait until all photos are saved.'); return; }
+
+    S.submitting = true;
+    var btn = $('btn-submit');
+    setLoading(btn, true);
+    $('submit-label').textContent = 'Submitting…';
+    var d = S.details;
+    callServer('api_submit', {
+      draftId: S.draftId,
+      marketplace: d.marketplace,
+      marketplaceOther: d.marketplaceOther,
+      orderId: d.orderId,
+      mobile: d.mobile,
+      name: d.name,
+      website: $('in-website').value,
+      feedback: $('in-feedback').value,
+      consentData: true,
+      consentPromo: $('in-promo').checked
+    }).then(function (res) {
+      S.submitting = false;
+      setLoading(btn, false);
+      $('submit-label').textContent = 'Submit';
+      if (res.ok || (res.code === 'DUPLICATE' && res.canTrack)) {
+        showDone(res.trackingId, res.trackUrl);
+      } else if (res.code === 'DRAFT_EXPIRED') {
+        sessionExpired();
+      } else {
+        showBox('submit-error', res.message);
+      }
+    });
+  }
+
+  /* ---------- Confirmation ---------- */
+
+  function showDone(trackingId, trackUrl) {
+    S.submitted = true;
+    $('done-id').textContent = trackingId;
+    $('done-url').value = trackUrl;
+    $('btn-track').href = trackUrl;
+    if (navigator.share) $('btn-share').hidden = false;
+    show('done');
+  }
+
+  function initDone() {
+    $('btn-copy-id').addEventListener('click', function () {
+      copyText($('done-id').textContent).then(function (ok) { toast(ok ? 'Tracking ID copied!' : 'Please copy it manually.'); });
+    });
+    $('btn-copy-url').addEventListener('click', function () {
+      copyText($('done-url').value).then(function (ok) {
+        if (!ok) { $('done-url').select(); }
+        toast(ok ? 'Link copied!' : 'Press and hold the link to copy it.');
+      });
+    });
+    $('done-url').addEventListener('focus', function () { this.select(); });
+    $('btn-share').addEventListener('click', function () {
+      navigator.share({
+        title: 'My Triva Solution tracking link',
+        text: 'Tracking ID ' + $('done-id').textContent,
+        url: $('done-url').value
+      }).catch(function () { /* cancelled or blocked: copy still works */ });
+    });
+  }
+
+  window.addEventListener('beforeunload', function (e) {
+    if (S.photos.length && !S.submitted) { e.preventDefault(); e.returnValue = ''; }
+  });
+
+  /* ---------- Start ---------- */
+  hydrateIcons();
+  initWelcome();
+  initDetails();
+  initPhotos();
+  initFeedback();
+  initDone();
+</script>

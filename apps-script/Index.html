@@ -1,0 +1,276 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <base target="_top">
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <title>Triva Solution</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">
+  <?!= include('CSS'); ?>
+</head>
+<body>
+  <header class="topbar">
+    <div class="brand">TRIVA <span>SOLUTION</span></div>
+  </header>
+
+  <main class="wrap">
+
+    <!-- ============ SCREEN 1: WELCOME ============ -->
+    <section id="screen-welcome" class="screen active" aria-label="Welcome">
+      <div class="hero">
+        <div class="hero-art"><i data-icon="package"></i></div>
+        <h1>Thank You for Shopping!</h1>
+        <p>Your experience matters to us.</p>
+      </div>
+
+      <div id="paused-note" class="notice notice-warn mb-0" hidden style="margin-bottom:16px">
+        <i data-icon="info"></i><div>We are not accepting new submissions right now. You can still track an existing one.</div>
+      </div>
+
+      <div class="stack">
+        <button id="btn-start" class="btn btn-primary btn-block" type="button">
+          Submit Your Experience <i data-icon="arrow-right"></i>
+        </button>
+        <a id="link-track" class="btn btn-outline btn-block" href="#">Track Existing Submission</a>
+      </div>
+
+      <div class="card mt-24">
+        <h3>How it works</h3>
+        <div class="how">
+          <div><span class="n">1</span>Share product photos</div>
+          <div><span class="n">2</span>We verify your order</div>
+          <div><span class="n">3</span>Get a thank-you reward</div>
+        </div>
+        <p class="xs muted mt-16 mb-0">Your reward is for sharing photos. It never depends on your rating or review.</p>
+      </div>
+
+      <div class="foot">
+        <a href="#" id="link-privacy-1">Privacy note</a>
+        <span id="contact-line"></span>
+      </div>
+    </section>
+
+    <!-- ============ SCREEN 2: STEP 1 – DETAILS ============ -->
+    <section id="screen-details" class="screen" aria-label="Order details">
+      <div class="step-head">
+        <button class="icon-btn" type="button" data-go="welcome" aria-label="Back"><i data-icon="arrow-left"></i></button>
+        <h2>Your order</h2>
+        <span class="step-count">Step 1 of 3</span>
+      </div>
+      <div class="progress"><div style="width:33%"></div></div>
+
+      <form id="form-details" class="card" novalidate autocomplete="on">
+        <div class="field" id="f-marketplace">
+          <span class="label">Where did you buy?</span>
+          <div class="choices" role="radiogroup">
+            <label class="choice"><input type="radio" name="marketplace" value="Meesho"><span>Meesho</span></label>
+            <label class="choice"><input type="radio" name="marketplace" value="Flipkart"><span>Flipkart</span></label>
+            <label class="choice"><input type="radio" name="marketplace" value="Other"><span>Other</span></label>
+          </div>
+          <div class="error"></div>
+        </div>
+
+        <div class="field" id="f-other" hidden>
+          <label class="label" for="in-other">Which one?</label>
+          <input class="input" id="in-other" name="marketplaceOther" maxlength="40" placeholder="e.g. Amazon">
+          <div class="error"></div>
+        </div>
+
+        <div class="field" id="f-order">
+          <label class="label" for="in-order">Order ID</label>
+          <input class="input" id="in-order" name="orderId" maxlength="40" autocapitalize="characters" autocomplete="off" spellcheck="false" placeholder="Enter your order ID">
+          <div class="help">Find it under My Orders in the app you bought from.</div>
+          <div class="error"></div>
+        </div>
+
+        <div class="field" id="f-mobile">
+          <label class="label" for="in-mobile">Mobile number</label>
+          <div class="prefix-input">
+            <span class="prefix">+91</span>
+            <input class="input" id="in-mobile" name="mobile" type="tel" inputmode="numeric" maxlength="20" autocomplete="tel-national" placeholder="10-digit number">
+          </div>
+          <div class="help">Used only to verify your order and find your submission.</div>
+          <div class="error"></div>
+        </div>
+
+        <div class="field" id="f-name">
+          <label class="label" for="in-name">Your name <span class="opt">(optional)</span></label>
+          <input class="input" id="in-name" name="name" maxlength="60" autocomplete="name">
+          <div class="error"></div>
+        </div>
+
+        <!-- Spam trap: real people never see or fill this -->
+        <div class="hp" aria-hidden="true">
+          <label for="in-website">Website</label>
+          <input id="in-website" name="website" tabindex="-1" autocomplete="off">
+        </div>
+
+        <div id="dup-box" class="notice notice-warn" hidden style="margin-bottom:16px">
+          <i data-icon="info"></i>
+          <div>
+            <div id="dup-msg"></div>
+            <a id="dup-link" class="btn btn-outline btn-sm mt-8" href="#" hidden>Open my tracking page</a>
+          </div>
+        </div>
+        <div id="details-error" class="notice notice-error" hidden style="margin-bottom:16px"><i data-icon="alert"></i><div></div></div>
+
+        <button id="btn-details" class="btn btn-primary btn-block" type="submit">
+          <span class="spinner"></span><span>Continue</span>
+        </button>
+      </form>
+    </section>
+
+    <!-- ============ SCREEN 3: STEP 2 – PHOTOS ============ -->
+    <section id="screen-photos" class="screen" aria-label="Photos">
+      <div class="step-head">
+        <button class="icon-btn" type="button" data-go="details" aria-label="Back"><i data-icon="arrow-left"></i></button>
+        <h2>Photos</h2>
+        <span class="step-count">Step 2 of 3</span>
+      </div>
+      <div class="progress"><div style="width:66%"></div></div>
+
+      <div class="card">
+        <div class="section-head">
+          <h3 class="mb-0">Product photos</h3>
+          <span class="count" id="count-product"></span>
+        </div>
+        <p class="small muted" style="margin:0 0 12px">Take clear photos of the product you received. At least 1 is needed.</p>
+        <div class="grid" id="grid-product"></div>
+      </div>
+
+      <div class="card" id="card-shot">
+        <div class="section-head">
+          <h3 class="mb-0">Review screenshot <span class="opt muted" style="font-weight:400">(optional)</span></h3>
+          <span class="count" id="count-shot"></span>
+        </div>
+        <p class="small muted" style="margin:0 0 12px">Sharing a screenshot is optional and does not change your reward. Any honest rating is fine.</p>
+        <div class="grid" id="grid-shot"></div>
+      </div>
+
+      <div class="card">
+        <div class="section-head mb-0" style="margin-bottom:8px">
+          <span class="small" id="upload-summary">No photos added yet</span>
+        </div>
+        <div class="progress green mb-0" style="margin-bottom:0"><div id="upload-bar" style="width:0%"></div></div>
+      </div>
+
+      <button id="btn-photos" class="btn btn-primary btn-block" type="button" disabled>Continue</button>
+      <p class="xs muted center mt-8">JPG, PNG or WEBP. Photos are made smaller before upload to save your data.</p>
+    </section>
+
+    <!-- ============ SCREEN 4: STEP 3 – FEEDBACK & CONSENT ============ -->
+    <section id="screen-feedback" class="screen" aria-label="Feedback">
+      <div class="step-head">
+        <button class="icon-btn" type="button" data-go="photos" aria-label="Back"><i data-icon="arrow-left"></i></button>
+        <h2>Feedback</h2>
+        <span class="step-count">Step 3 of 3</span>
+      </div>
+      <div class="progress"><div style="width:100%"></div></div>
+
+      <div class="card">
+        <div class="field mb-0">
+          <label class="label" for="in-feedback">Tell us about the product <span class="opt">(optional)</span></label>
+          <textarea class="textarea" id="in-feedback" maxlength="1000" placeholder="What did you like? What could be better?"></textarea>
+          <div class="counter"><span id="fb-count">0</span>/1000</div>
+        </div>
+      </div>
+
+      <div class="card">
+        <h3>Your submission</h3>
+        <div class="summary">
+          <div class="summary-row"><span id="sum-order"></span><button class="btn btn-ghost btn-sm" type="button" data-go="details">Edit</button></div>
+          <div class="summary-row"><span id="sum-photos"></span><button class="btn btn-ghost btn-sm" type="button" data-go="photos">Edit</button></div>
+        </div>
+      </div>
+
+      <div class="card">
+        <label class="check" id="f-consent">
+          <input type="checkbox" id="in-consent">
+          <span>I agree that Triva Solution may store my details and photos to process this submission. <a href="#" class="privacy-link">Privacy note</a></span>
+        </label>
+        <label class="check" style="border-top:1px solid var(--line)">
+          <input type="checkbox" id="in-promo">
+          <span>You may use my product photos in promotions. My name and number are never shown. <span class="muted">(optional)</span></span>
+        </label>
+      </div>
+
+      <div id="submit-error" class="notice notice-error" hidden style="margin-bottom:16px"><i data-icon="alert"></i><div></div></div>
+
+      <button id="btn-submit" class="btn btn-success btn-block" type="button">
+        <span class="spinner"></span><span id="submit-label">Submit</span>
+      </button>
+    </section>
+
+    <!-- ============ SCREEN 5: CONFIRMATION ============ -->
+    <section id="screen-done" class="screen" aria-label="Submission received">
+      <div class="card center">
+        <div class="success-mark"><i data-icon="check"></i></div>
+        <h1>Submission received!</h1>
+        <p class="muted mb-0">Thank you for sharing your experience.</p>
+      </div>
+
+      <div class="card">
+        <span class="label">Your Tracking ID</span>
+        <div class="id-box">
+          <code id="done-id"></code>
+          <button class="btn btn-outline btn-sm" type="button" id="btn-copy-id"><i data-icon="copy"></i>Copy</button>
+        </div>
+
+        <span class="label mt-16">Your private tracking link</span>
+        <div class="link-box">
+          <input class="input" id="done-url" readonly>
+        </div>
+        <div class="row mt-8">
+          <button class="btn btn-outline btn-sm" type="button" id="btn-copy-url"><i data-icon="copy"></i>Copy link</button>
+          <button class="btn btn-outline btn-sm" type="button" id="btn-share" hidden><i data-icon="share"></i>Share</button>
+        </div>
+
+        <div class="notice notice-warn mt-16">
+          <i data-icon="shield"></i>
+          <div>Save this link. Anyone who has it can see your submission status.</div>
+        </div>
+
+        <a id="btn-track" class="btn btn-primary btn-block mt-16" href="#">Track My Status</a>
+      </div>
+
+      <div class="card">
+        <h3>What happens next</h3>
+        <ol class="next-steps">
+          <li>We check your order and photos within <b class="review-time">2-3 days</b>.</li>
+          <li>Any message from us appears on your tracking page.</li>
+          <li>Your thank-you reward is sent after approval.</li>
+        </ol>
+      </div>
+    </section>
+
+    <!-- ============ PRIVACY NOTE ============ -->
+    <section id="screen-privacy" class="screen" aria-label="Privacy note">
+      <div class="step-head">
+        <button class="icon-btn" type="button" id="privacy-back" aria-label="Back"><i data-icon="arrow-left"></i></button>
+        <h2>Privacy note</h2>
+      </div>
+      <div class="card small">
+        <p><b>What we collect:</b> marketplace, order ID, mobile number, optional name, your photos, optional review screenshot and optional feedback.</p>
+        <p><b>Why:</b> to verify your order, contact you about this submission and send your thank-you reward.</p>
+        <p><b>Where it is kept:</b> in Triva Solution's private Google Drive and Google Sheets. Photos are never public.</p>
+        <p><b>Photos in promotions:</b> only if you tick the optional box. Your name and number are never shown.</p>
+        <p><b>Your reward</b> is for sharing photos. It never depends on your rating, review or what you write.</p>
+        <p class="mb-0"><b>Deletion:</b> you can ask us to delete your submission and photos at any time.</p>
+      </div>
+    </section>
+
+  </main>
+
+  <div id="toast" role="status" aria-live="polite"></div>
+  <div id="viewer" class="viewer" hidden>
+    <img id="viewer-img" alt="Photo preview">
+    <button class="icon-btn" type="button" id="viewer-close" aria-label="Close preview"><i data-icon="x"></i></button>
+  </div>
+
+  <script>var BOOT = <?!= bootJson ?>;</script>
+  <?!= include('Common'); ?>
+  <?!= include('JavaScript'); ?>
+</body>
+</html>

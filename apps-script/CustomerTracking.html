@@ -1,0 +1,309 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <base target="_top">
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <title>Track your submission – Triva Solution</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">
+  <?!= include('CSS'); ?>
+</head>
+<body>
+  <header class="topbar">
+    <div class="brand">TRIVA <span>SOLUTION</span></div>
+    <button class="icon-btn" id="btn-refresh" type="button" aria-label="Refresh" hidden><i data-icon="refresh"></i></button>
+  </header>
+
+  <main class="wrap">
+
+    <!-- Loading skeleton -->
+    <section id="view-loading" class="screen" aria-label="Loading">
+      <div class="card">
+        <div class="skel" style="height:22px;width:60%"></div>
+        <div class="skel mt-8" style="height:28px;width:45%"></div>
+        <div class="skel mt-16" style="height:14px;width:80%"></div>
+        <div class="skel mt-8" style="height:14px;width:70%"></div>
+      </div>
+      <div class="card">
+        <div class="skel" style="height:40px"></div>
+      </div>
+      <div class="card">
+        <div class="skel" style="height:14px;width:50%"></div>
+        <div class="skel mt-8" style="height:14px;width:90%"></div>
+      </div>
+    </section>
+
+    <!-- Lookup: Tracking ID + mobile -->
+    <section id="view-lookup" class="screen" aria-label="Find your submission">
+      <div class="step-head">
+        <a class="icon-btn" id="lookup-back" href="#" aria-label="Back"><i data-icon="arrow-left"></i></a>
+        <h2>Track your submission</h2>
+      </div>
+      <form id="form-lookup" class="card" novalidate>
+        <p class="small muted" style="margin-top:0">Enter the Tracking ID you received and the mobile number you used.</p>
+        <div class="field" id="f-tid">
+          <label class="label" for="in-tid">Tracking ID</label>
+          <input class="input" id="in-tid" maxlength="20" autocapitalize="characters" autocomplete="off" spellcheck="false" placeholder="TRV-2026-00123">
+          <div class="error"></div>
+        </div>
+        <div class="field" id="f-mob">
+          <label class="label" for="in-mob">Mobile number</label>
+          <div class="prefix-input">
+            <span class="prefix">+91</span>
+            <input class="input" id="in-mob" type="tel" inputmode="numeric" maxlength="20" autocomplete="tel-national" placeholder="10-digit number">
+          </div>
+          <div class="error"></div>
+        </div>
+        <div id="lookup-error" class="notice notice-error" hidden style="margin-bottom:16px"><i data-icon="alert"></i><div></div></div>
+        <button class="btn btn-primary btn-block" id="btn-lookup" type="submit">
+          <span class="spinner"></span><i data-icon="search"></i><span>Find my submission</span>
+        </button>
+      </form>
+    </section>
+
+    <!-- Link not found -->
+    <section id="view-error" class="screen" aria-label="Not found">
+      <div class="card center">
+        <div class="hero-art" style="background:var(--red-50);color:var(--red-600)"><i data-icon="alert"></i></div>
+        <h2>We couldn't find this submission</h2>
+        <p class="muted" id="error-text">The link may be incomplete. You can find your submission with your Tracking ID and mobile number.</p>
+        <button class="btn btn-primary btn-block" id="btn-to-lookup" type="button">Find with Tracking ID</button>
+      </div>
+    </section>
+
+    <!-- Tracking details -->
+    <section id="view-track" class="screen" aria-label="Your submission">
+      <div class="card">
+        <div class="xs muted">Tracking ID</div>
+        <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap">
+          <h2 class="mb-0" id="t-id" style="font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace"></h2>
+          <span id="t-badge"></span>
+        </div>
+        <p class="small mt-8 mb-0" id="t-status-text"></p>
+        <dl class="kv">
+          <dt>Marketplace</dt><dd id="t-mp"></dd>
+          <dt>Order ID</dt><dd id="t-order"></dd>
+          <dt>Submitted</dt><dd id="t-date"></dd>
+          <dt>Mobile</dt><dd id="t-mobile"></dd>
+          <dt>Photos</dt><dd id="t-photos"></dd>
+        </dl>
+      </div>
+
+      <div class="card">
+        <div class="dots" id="t-dots"></div>
+      </div>
+
+      <div id="t-info" class="notice notice-warn" hidden style="margin-bottom:16px">
+        <i data-icon="info"></i>
+        <div><b>Action needed</b><div id="t-info-text"></div></div>
+      </div>
+
+      <div id="t-reject" class="notice notice-error" hidden style="margin-bottom:16px">
+        <i data-icon="alert"></i>
+        <div><b>Reason</b><div id="t-reject-text"></div></div>
+      </div>
+
+      <div class="card">
+        <h3 style="display:flex;align-items:center;gap:8px"><i data-icon="gift"></i>Reward</h3>
+        <div id="t-reward" class="small"></div>
+      </div>
+
+      <div class="card">
+        <h3>History</h3>
+        <ul class="timeline" id="t-history"></ul>
+      </div>
+
+      <div class="card">
+        <h3>Keep this page</h3>
+        <p class="small muted" style="margin-top:0">Bookmark this page or save the link to check your status anytime.</p>
+        <div class="link-box"><input class="input" id="t-url" readonly></div>
+        <button class="btn btn-outline btn-sm mt-8" type="button" id="btn-copy-link"><i data-icon="copy"></i>Copy link</button>
+      </div>
+
+      <p class="xs muted center" id="t-updated"></p>
+    </section>
+
+    <div class="foot">
+      <a href="#" id="link-home">Submit a new experience</a>
+      <span id="contact-line"></span>
+    </div>
+  </main>
+
+  <div id="toast" role="status" aria-live="polite"></div>
+
+  <script>var BOOT = <?!= bootJson ?>;</script>
+  <?!= include('Common'); ?>
+  <script>
+    /* ===== Triva Solution – customer tracking page ===== */
+
+    var T = { token: BOOT.token || '', trackUrl: '', timer: null };
+
+    var STATUS_TEXT = {
+      'Submission Received': 'We have your photos and will check them soon.',
+      'Under Verification': 'We are checking your order and photos.',
+      'Approved': 'Your submission is approved. Thank you!',
+      'Rejected': 'Sorry, this submission could not be approved.',
+      'Reward Processing': 'Your reward is being sent.',
+      'Reward Paid': 'Your reward has been paid. Thank you!'
+    };
+
+    var STEPS = [
+      ['Submission Received', 'Received'],
+      ['Under Verification', 'Checking'],
+      ['Approved', 'Approved'],
+      ['Reward Processing', 'Sending'],
+      ['Reward Paid', 'Paid']
+    ];
+
+    function view(name) {
+      document.querySelectorAll('.screen').forEach(function (s) { s.classList.remove('active'); });
+      $('view-' + name).classList.add('active');
+      $('btn-refresh').hidden = name !== 'track';
+      window.scrollTo(0, 0);
+    }
+
+    function renderDots(status) {
+      var rejected = status === 'Rejected';
+      var current = rejected ? 1 : STEPS.findIndex(function (s) { return s[0] === status; });
+      $('t-dots').innerHTML = STEPS.map(function (s, i) {
+        var cls = '', label = s[1];
+        if (rejected && i === 1) { cls = 'stop'; label = 'Rejected'; }
+        else if (i < current || (status === 'Reward Paid' && i === current)) cls = 'done';
+        else if (i === current) cls = 'current';
+        return '<div class="dot ' + cls + '"><i></i>' + esc(label) + '</div>';
+      }).join('');
+    }
+
+    function rewardHtml(d) {
+      var r = d.reward;
+      var amount = r && r.amount != null && !isNaN(r.amount) ? '₹' + r.amount : '';
+      if (d.status === 'Rejected') return '<span class="muted">This submission is not eligible for a reward.</span>';
+      if (d.status === 'Reward Paid') {
+        var bits = ['<b style="color:var(--green-700)">Paid' + (amount ? ' ' + esc(amount) : '') + '</b>'];
+        if (r && r.paidOn) bits.push('on ' + esc(r.paidOn));
+        var line = bits.join(' ');
+        if (r && r.refLast4) line += '<div class="muted xs mt-8">Payment reference ending ' + esc(r.refLast4) + '</div>';
+        return line;
+      }
+      if (d.status === 'Reward Processing') {
+        return '<b style="color:var(--violet-600)">Being sent' + (amount ? ': ' + esc(amount) : '') + '</b><div class="muted xs mt-8">You will see the payment date here once it is paid.</div>';
+      }
+      if (d.status === 'Approved') {
+        return (amount ? '<b>' + esc(amount) + '</b> approved. ' : '') + 'We will confirm your reward details here soon.';
+      }
+      return '<span class="muted">Your thank-you reward is confirmed after we check your photos. It never depends on your rating or review.</span>';
+    }
+
+    function render(d) {
+      $('t-id').textContent = d.trackingId;
+      $('t-badge').innerHTML = badge(d.status);
+      $('t-status-text').textContent = STATUS_TEXT[d.status] || '';
+      $('t-mp').textContent = d.marketplace;
+      $('t-order').textContent = d.orderId;
+      $('t-date').textContent = d.submittedAt;
+      $('t-mobile').textContent = d.mobileMasked;
+      $('t-photos').textContent = d.productPhotos + ' product photo' + (d.productPhotos === 1 ? '' : 's') +
+        (d.screenshots ? ', ' + d.screenshots + ' screenshot' + (d.screenshots === 1 ? '' : 's') : '');
+      renderDots(d.status);
+
+      $('t-info').hidden = !d.infoRequest;
+      $('t-info-text').textContent = d.infoRequest || '';
+      $('t-reject').hidden = !(d.status === 'Rejected' && d.rejectionReason);
+      $('t-reject-text').textContent = d.rejectionReason || '';
+
+      $('t-reward').innerHTML = rewardHtml(d);
+      $('t-history').innerHTML = (d.history || []).map(function (h) {
+        return '<li><div>' + esc(h.status) + '</div><div class="when">' + esc(h.at) + '</div></li>';
+      }).join('') || '<li><div class="muted">No updates yet.</div></li>';
+
+      $('t-url').value = T.trackUrl || (BOOT.appUrl ? BOOT.appUrl + '?t=' + T.token : '');
+      var now = new Date();
+      $('t-updated').textContent = 'Updated ' + now.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
+      view('track');
+      startAutoRefresh();
+    }
+
+    function load(silent) {
+      if (!T.token) { view('error'); return; }
+      if (!silent) view('loading');
+      var btn = $('btn-refresh');
+      btn.disabled = true;
+      callServer('api_getTracking', T.token).then(function (res) {
+        btn.disabled = false;
+        if (res.ok) { render(res.data); return; }
+        if (silent) return;
+        if (res.code !== 'NOT_FOUND') $('error-text').textContent = res.message;
+        view('error');
+      });
+    }
+
+    /** Re-checks every 2 minutes while the page is open and visible. */
+    function startAutoRefresh() {
+      if (T.timer) return;
+      T.timer = setInterval(function () {
+        if (document.visibilityState === 'visible') load(true);
+      }, 120000);
+    }
+
+    function initLookup() {
+      $('in-mob').addEventListener('input', function () {
+        this.value = this.value.replace(/[^\d]/g, '').slice(0, 12);
+        setFieldError($('f-mob'), '');
+      });
+      $('in-tid').addEventListener('input', function () { setFieldError($('f-tid'), ''); });
+      $('form-lookup').addEventListener('submit', function (e) {
+        e.preventDefault();
+        $('lookup-error').hidden = true;
+        var tid = $('in-tid').value.trim().toUpperCase().replace(/\s+/g, '');
+        var mob = $('in-mob').value.replace(/\D/g, '');
+        if (mob.length === 12 && mob.indexOf('91') === 0) mob = mob.slice(2);
+        var ok = true;
+        if (!/^TRV-\d{4}-\d{5,}$/.test(tid)) { setFieldError($('f-tid'), 'Please enter a Tracking ID like TRV-2026-00123.'); ok = false; }
+        if (!/^[6-9]\d{9}$/.test(mob)) { setFieldError($('f-mob'), 'Please enter a valid 10-digit mobile number.'); ok = false; }
+        if (!ok) return;
+        var btn = $('btn-lookup');
+        setLoading(btn, true);
+        callServer('api_lookup', { trackingId: tid, mobile: mob }).then(function (res) {
+          setLoading(btn, false);
+          if (res.ok) {
+            T.trackUrl = res.trackUrl;
+            var m = /[?&]t=([a-f0-9]{64})/.exec(res.trackUrl || '');
+            T.token = m ? m[1] : '';
+            render(res.data);
+            toast('Found it! Save the link below for next time.', 4000);
+            return;
+          }
+          var box = $('lookup-error');
+          box.querySelector('div').textContent = res.message;
+          box.hidden = false;
+        });
+      });
+    }
+
+    function init() {
+      hydrateIcons();
+      var home = BOOT.appUrl || '#';
+      $('link-home').href = home;
+      $('lookup-back').href = home;
+      if (BOOT.contact) $('contact-line').textContent = ' · ' + BOOT.contact;
+      $('btn-refresh').addEventListener('click', function () { load(false); });
+      $('btn-to-lookup').addEventListener('click', function () { view('lookup'); });
+      $('btn-copy-link').addEventListener('click', function () {
+        copyText($('t-url').value).then(function (ok) {
+          if (!ok) $('t-url').select();
+          toast(ok ? 'Link copied!' : 'Press and hold the link to copy it.');
+        });
+      });
+      $('t-url').addEventListener('focus', function () { this.select(); });
+      initLookup();
+
+      if (BOOT.mode === 'lookup') view('lookup');
+      else load(false);
+    }
+
+    init();
+  </script>
+</body>
+</html>

@@ -1,0 +1,57 @@
+# Builds the website from apps-script/*.html and publishes it to GitHub Pages.
+# Runs on every push to main, and can be started by hand from the Actions tab.
+name: Deploy website
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  pages: write
+  id-token: write
+
+concurrency:
+  group: pages
+  cancel-in-progress: true
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20
+
+      - name: Build site
+        run: node build/build.mjs
+        env:
+          # Optional: set Settings > Secrets and variables > Actions > Variables > API_URL
+          # (otherwise site-config.json is used; empty = demo mode)
+          API_URL: ${{ vars.API_URL }}
+
+      - name: Check build output
+        run: |
+          test -f dist/index.html
+          test -f dist/track/index.html
+          test -f dist/admin/index.html
+          if grep -R "<?!=" dist --include=*.html; then echo "Unresolved template tag"; exit 1; fi
+
+      - uses: actions/configure-pages@v5
+
+      - uses: actions/upload-pages-artifact@v3
+        with:
+          path: dist
+
+  deploy:
+    needs: build
+    runs-on: ubuntu-latest
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - id: deployment
+        uses: actions/deploy-pages@v4

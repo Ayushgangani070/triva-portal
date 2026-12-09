@@ -1,0 +1,187 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <base target="_top">
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="robots" content="noindex, nofollow">
+  <title>Triva Admin</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">
+  <?!= include('CSS'); ?>
+  <?!= include('AdminCSS'); ?>
+</head>
+<body class="admin">
+
+  <!-- ============ LOGIN / FIRST-TIME SETUP ============ -->
+  <div id="login-view" class="login-wrap" hidden>
+    <div class="login-card">
+      <div class="brand">TRIVA <span>SOLUTION</span></div>
+
+      <div id="login-loading" class="center muted"><span class="spinner" style="display:inline-block"></span></div>
+
+      <form id="form-login" hidden novalidate>
+        <h2>Admin sign in</h2>
+        <p class="small muted" style="margin-top:0">Private area for Triva Solution.</p>
+        <div class="field" id="f-pw">
+          <label class="label" for="in-pw">Password</label>
+          <input class="input" id="in-pw" type="password" autocomplete="current-password">
+          <div class="error"></div>
+        </div>
+        <button class="btn btn-primary btn-block" id="btn-login" type="submit"><span class="spinner"></span><span>Sign in</span></button>
+        <p class="xs muted mt-16 mb-0">Forgot it? In Apps Script run <b>resetAdminPassword</b>, then use the new setup code.</p>
+      </form>
+
+      <form id="form-setup" hidden novalidate>
+        <h2>Create admin password</h2>
+        <p class="small muted" style="margin-top:0">Enter the setup code shown when you ran <b>setup</b> in Apps Script (or run <b>showAdminSetupCode</b>).</p>
+        <div class="field" id="f-code">
+          <label class="label" for="in-code">Setup code</label>
+          <input class="input" id="in-code" autocomplete="off" autocapitalize="characters" spellcheck="false" maxlength="12">
+          <div class="error"></div>
+        </div>
+        <div class="field" id="f-new">
+          <label class="label" for="in-new">New password</label>
+          <input class="input" id="in-new" type="password" autocomplete="new-password">
+          <div class="help">At least 8 characters.</div>
+          <div class="error"></div>
+        </div>
+        <div class="field" id="f-new2">
+          <label class="label" for="in-new2">Repeat password</label>
+          <input class="input" id="in-new2" type="password" autocomplete="new-password">
+          <div class="error"></div>
+        </div>
+        <button class="btn btn-primary btn-block" id="btn-setup" type="submit"><span class="spinner"></span><span>Create password</span></button>
+      </form>
+    </div>
+  </div>
+
+  <!-- ============ ADMIN APP ============ -->
+  <div id="app" class="shell" hidden>
+    <aside class="side">
+      <div class="brand">TRIVA <span>SOLUTION</span></div>
+      <div class="sub">ADMIN</div>
+      <nav class="nav">
+        <a href="#" data-nav="dashboard"><i data-icon="dashboard"></i>Dashboard</a>
+        <a href="#" data-nav="submissions"><i data-icon="list"></i>Submissions<span class="cnt" id="nav-pending" hidden></span></a>
+        <a href="#" class="off"><i data-icon="message"></i>Messages<span class="tag">Phase 3</span></a>
+        <a href="#" class="off"><i data-icon="wallet"></i>Cashback<span class="tag">Phase 4</span></a>
+        <a href="#" class="off"><i data-icon="images"></i>Photo Gallery<span class="tag">Phase 5</span></a>
+        <a href="#" class="off"><i data-icon="drive"></i>Storage &amp; Deletion<span class="tag">Phase 5</span></a>
+        <a href="#" data-nav="settings"><i data-icon="settings"></i>Settings</a>
+      </nav>
+      <div class="side-foot">
+        <a href="#" id="btn-logout"><i data-icon="logout"></i>Log out</a>
+      </div>
+    </aside>
+
+    <div class="main">
+      <div class="top">
+        <form class="search" id="form-global" role="search">
+          <i data-icon="search"></i>
+          <input class="input" id="in-global" placeholder="Search Tracking ID, order ID, mobile or name">
+        </form>
+        <span class="updated" id="updated"></span>
+        <button class="btn btn-outline btn-sm" id="btn-refresh" type="button"><i data-icon="refresh"></i>Refresh</button>
+      </div>
+
+      <div class="content">
+        <!-- DASHBOARD -->
+        <section class="view" id="v-dashboard" hidden>
+          <div class="page-title"><h1>Dashboard</h1></div>
+          <div class="stats" id="d-stats"></div>
+          <div class="grid-2">
+            <div class="panel">
+              <h3>Needs attention</h3>
+              <ul class="att" id="d-att"></ul>
+            </div>
+            <div class="panel">
+              <h3>Submissions, last 30 days</h3>
+              <div class="bars" id="d-bars"></div>
+              <div class="bars-x" id="d-bars-x"></div>
+              <div class="mkt" id="d-mkt"></div>
+            </div>
+          </div>
+          <div class="table-wrap">
+            <div style="display:flex;justify-content:space-between;align-items:center;padding:14px 14px 4px">
+              <h3 style="margin:0;font-size:15px">Recent submissions</h3>
+              <a href="#" class="small" data-nav="submissions">View all</a>
+            </div>
+            <table class="data"><thead><tr>
+              <th>Tracking ID</th><th>Name</th><th>Marketplace</th><th>Order ID</th><th>Date</th><th>Status</th>
+            </tr></thead><tbody id="d-recent"></tbody></table>
+          </div>
+          <div class="panel mt-16" id="d-storage" hidden>
+            <h3 class="mb-0">Google Drive storage</h3>
+            <div class="meter"><div id="d-meter"></div></div>
+            <div class="xs muted mt-8" id="d-storage-text"></div>
+          </div>
+        </section>
+
+        <!-- SUBMISSIONS -->
+        <section class="view" id="v-submissions" hidden>
+          <div class="page-title"><h1>Submissions</h1></div>
+          <div class="chips" id="s-chips"></div>
+          <form class="filters" id="form-filter">
+            <div class="search"><i data-icon="search"></i><input class="input" id="s-q" placeholder="Order ID, mobile, Tracking ID or name"></div>
+            <select class="input" id="s-market">
+              <option value="">All marketplaces</option>
+              <option>Meesho</option><option>Flipkart</option><option>Other</option>
+            </select>
+            <button class="btn btn-primary btn-sm" type="submit">Search</button>
+            <button class="btn btn-ghost btn-sm" type="button" id="s-clear">Clear</button>
+          </form>
+          <div class="table-wrap">
+            <table class="data">
+              <thead><tr>
+                <th>Tracking ID</th><th>Customer name</th><th>Mobile</th><th>Marketplace</th><th>Order ID</th>
+                <th class="sort" id="s-sort">Date <span id="s-sort-ind">&darr;</span></th><th>Photos</th><th>Status</th><th>Cashback</th><th></th>
+              </tr></thead>
+              <tbody id="s-body"></tbody>
+            </table>
+            <div class="pager" id="s-pager"></div>
+          </div>
+        </section>
+
+        <!-- RECORD -->
+        <section class="view" id="v-record" hidden>
+          <a class="back" id="r-back"><i data-icon="arrow-left"></i>Back to submissions</a>
+          <div id="r-body"></div>
+        </section>
+
+        <!-- SETTINGS -->
+        <section class="view" id="v-settings" hidden>
+          <div class="page-title"><h1>Settings</h1></div>
+          <div class="grid-2" style="grid-template-columns:1fr 1fr">
+            <form class="panel" id="form-pw" novalidate>
+              <h3>Change admin password</h3>
+              <div class="field" id="f-cur"><label class="label" for="in-cur">Current password</label><input class="input" id="in-cur" type="password" autocomplete="current-password"><div class="error"></div></div>
+              <div class="field" id="f-nxt"><label class="label" for="in-nxt">New password</label><input class="input" id="in-nxt" type="password" autocomplete="new-password"><div class="help">At least 8 characters. Other devices are signed out.</div><div class="error"></div></div>
+              <div class="field" id="f-nxt2"><label class="label" for="in-nxt2">Repeat new password</label><input class="input" id="in-nxt2" type="password" autocomplete="new-password"><div class="error"></div></div>
+              <button class="btn btn-primary" id="btn-pw" type="submit"><span class="spinner"></span><span>Update password</span></button>
+            </form>
+            <div class="panel">
+              <h3>App settings</h3>
+              <p class="small muted" style="margin-top:0">Reward amount, photo limits, review time text and pausing submissions are edited in the <b>Settings</b> tab of your Google Sheet. Changes apply within 5 minutes.</p>
+              <h3 class="mt-16">Links</h3>
+              <dl class="kv2">
+                <dt>Customer portal</dt><dd id="set-portal"></dd>
+                <dt>Tracking lookup</dt><dd id="set-track"></dd>
+              </dl>
+            </div>
+          </div>
+        </section>
+      </div>
+    </div>
+  </div>
+
+  <div id="modal-root"></div>
+  <div id="lb-root"></div>
+  <div id="toast" role="status" aria-live="polite"></div>
+
+  <script>var BOOT = <?!= bootJson ?>;</script>
+  <?!= include('Common'); ?>
+  <?!= include('AdminJS'); ?>
+</body>
+</html>

@@ -1,0 +1,576 @@
+<script>
+  /* ===== Triva Solution – admin console logic ===== */
+
+  Object.assign(ICONS, {
+    'dashboard': '<rect width="7" height="9" x="3" y="3" rx="1"/><rect width="7" height="5" x="14" y="3" rx="1"/><rect width="7" height="9" x="14" y="12" rx="1"/><rect width="7" height="5" x="3" y="16" rx="1"/>',
+    'list': '<path d="M3 12h.01"/><path d="M3 18h.01"/><path d="M3 6h.01"/><path d="M8 12h13"/><path d="M8 18h13"/><path d="M8 6h13"/>',
+    'message': '<path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"/>',
+    'wallet': '<path d="M19 7V4a1 1 0 0 0-1-1H5a2 2 0 0 0 0 4h15a1 1 0 0 1 1 1v4h-3a2 2 0 0 0 0 4h3a1 1 0 0 0 1-1v-2a1 1 0 0 0-1-1"/><path d="M3 5v14a2 2 0 0 0 2 2h15a1 1 0 0 0 1-1v-4"/>',
+    'images': '<path d="M18 22H4a2 2 0 0 1-2-2V6"/><path d="m22 13-1.296-1.296a2.41 2.41 0 0 0-3.408 0L11 18"/><circle cx="12" cy="8" r="2"/><rect width="16" height="16" x="6" y="2" rx="2"/>',
+    'drive': '<path d="M22 12H2"/><path d="M5.45 5.11 2 12v6a2 2 0 0 0 2 2h16a2 2 0 0 0 2-2v-6l-3.45-6.89A2 2 0 0 0 16.76 4H7.24a2 2 0 0 0-1.79 1.11z"/><path d="M6 16h.01"/><path d="M10 16h.01"/>',
+    'settings': '<path d="M21 4h-7"/><path d="M10 4H3"/><path d="M21 12h-9"/><path d="M8 12H3"/><path d="M21 20h-5"/><path d="M12 20H3"/><path d="M14 2v4"/><path d="M8 10v4"/><path d="M16 18v4"/>',
+    'logout': '<path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4"/><path d="m16 17 5-5-5-5"/><path d="M21 12H9"/>',
+    'chev-left': '<path d="m15 18-6-6 6-6"/>',
+    'chev-right': '<path d="m9 18 6-6-6-6"/>',
+    'download': '<path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><path d="m7 10 5 5 5-5"/><path d="M12 15V3"/>',
+    'external': '<path d="M15 3h6v6"/><path d="M10 14 21 3"/><path d="M18 13v6a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h6"/>',
+    'warn': '<path d="m21.73 18-8-14a2 2 0 0 0-3.48 0l-8 14A2 2 0 0 0 4 21h16a2 2 0 0 0 1.73-3"/><path d="M12 9v4"/><path d="M12 17h.01"/>',
+    'users': '<path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M22 21v-2a4 4 0 0 0-3-3.87"/><path d="M16 3.13a4 4 0 0 1 0 7.75"/>'
+  });
+
+  var STATUSES = ['Submission Received', 'Under Verification', 'Approved', 'Rejected', 'Reward Processing', 'Reward Paid'];
+  var SHORT = { 'Submission Received': 'Received', 'Under Verification': 'Verifying', 'Reward Processing': 'Reward Processing', 'Reward Paid': 'Reward Paid', 'Approved': 'Approved', 'Rejected': 'Rejected' };
+  var DOT = { 'Submission Received': 'var(--amber-600)', 'Under Verification': 'var(--blue-600)', 'Approved': 'var(--green-600)', 'Rejected': 'var(--red-600)', 'Reward Processing': 'var(--violet-600)', 'Reward Paid': 'var(--green-700)' };
+
+  var A = {
+    session: readStore('triva_admin'),
+    view: null,
+    list: { status: 'All', q: '', marketplace: '', page: 1, sort: 'desc' },
+    record: null,
+    full: {}
+  };
+
+  function readStore(k) { try { return sessionStorage.getItem(k) || ''; } catch (e) { return ''; } }
+  function writeStore(k, v) { try { if (v) sessionStorage.setItem(k, v); else sessionStorage.removeItem(k); } catch (e) { /* storage blocked */ } }
+
+  /** Server call with the admin session attached; sends you to sign-in when it has expired. */
+  function api(fn, payload) {
+    var arg = payload === undefined ? A.session : Object.assign({ session: A.session }, payload);
+    return callServer(fn, arg).then(function (res) {
+      if (res && res.code === 'AUTH') {
+        signedOut(res.message);
+        return { ok: false, code: 'AUTH', handled: true };
+      }
+      return res;
+    });
+  }
+
+  function stamp() {
+    $('updated').textContent = 'Updated ' + new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
+  }
+
+  /* ---------- Sign in ---------- */
+
+  function showLogin() {
+    $('app').hidden = true;
+    $('login-view').hidden = false;
+    $('form-login').hidden = true;
+    $('form-setup').hidden = true;
+    $('login-loading').hidden = false;
+    callServer('adm_status').then(function (res) {
+      $('login-loading').hidden = true;
+      if (res.ok && res.needsSetup) { $('form-setup').hidden = false; $('in-code').focus(); }
+      else { $('form-login').hidden = false; $('in-pw').focus(); }
+    });
+  }
+
+  function signedOut(msg) {
+    A.session = '';
+    writeStore('triva_admin', '');
+    showLogin();
+    if (msg) toast(msg, 4000);
+  }
+
+  function signedIn(session) {
+    A.session = session;
+    writeStore('triva_admin', session);
+    $('in-pw').value = '';
+    $('login-view').hidden = true;
+    $('app').hidden = false;
+    go('dashboard');
+  }
+
+  $('form-login').addEventListener('submit', function (e) {
+    e.preventDefault();
+    var pw = $('in-pw').value;
+    setFieldError($('f-pw'), '');
+    if (!pw) { setFieldError($('f-pw'), 'Please enter your password.'); return; }
+    var btn = $('btn-login');
+    setLoading(btn, true);
+    callServer('adm_login', { password: pw }).then(function (res) {
+      setLoading(btn, false);
+      if (res.ok) signedIn(res.session);
+      else { setFieldError($('f-pw'), res.message); $('in-pw').select(); }
+    });
+  });
+
+  $('form-setup').addEventListener('submit', function (e) {
+    e.preventDefault();
+    ['f-code', 'f-new', 'f-new2'].forEach(function (id) { setFieldError($(id), ''); });
+    var code = $('in-code').value.trim(), pw = $('in-new').value, pw2 = $('in-new2').value;
+    if (!code) { setFieldError($('f-code'), 'Please enter the setup code.'); return; }
+    if (pw.length < 8) { setFieldError($('f-new'), 'Use at least 8 characters.'); return; }
+    if (pw !== pw2) { setFieldError($('f-new2'), 'Passwords do not match.'); return; }
+    var btn = $('btn-setup');
+    setLoading(btn, true);
+    callServer('adm_setupPassword', { code: code, password: pw }).then(function (res) {
+      setLoading(btn, false);
+      if (res.ok) { toast('Password created. Welcome!'); signedIn(res.session); }
+      else setFieldError($(res.code === 'CODE' ? 'f-code' : 'f-new'), res.message);
+    });
+  });
+
+  $('btn-logout').addEventListener('click', function (e) {
+    e.preventDefault();
+    callServer('adm_logout', A.session);
+    signedOut('Signed out.');
+  });
+
+  /* ---------- Navigation ---------- */
+
+  function go(view, opts) {
+    opts = opts || {};
+    A.view = view;
+    document.querySelectorAll('.view').forEach(function (v) { v.hidden = true; });
+    $('v-' + view).hidden = false;
+    document.querySelectorAll('.nav a[data-nav]').forEach(function (a) {
+      a.classList.toggle('active', a.getAttribute('data-nav') === view || (view === 'record' && a.getAttribute('data-nav') === 'submissions'));
+    });
+    window.scrollTo(0, 0);
+    if (view === 'dashboard') loadDashboard();
+    if (view === 'submissions') loadList();
+    if (view === 'record') loadRecord(opts.trackingId);
+    if (view === 'settings') loadSettings();
+  }
+
+  document.addEventListener('click', function (e) {
+    var n = e.target.closest('[data-nav]');
+    if (n) { e.preventDefault(); go(n.getAttribute('data-nav')); return; }
+    var r = e.target.closest('[data-open]');
+    if (r) { e.preventDefault(); go('record', { trackingId: r.getAttribute('data-open') }); return; }
+    var f = e.target.closest('[data-filter]');
+    if (f) {
+      e.preventDefault();
+      A.list = { status: f.getAttribute('data-filter'), q: '', marketplace: '', page: 1, sort: 'desc' };
+      go('submissions');
+    }
+  });
+
+  $('btn-refresh').addEventListener('click', function () {
+    if (A.view === 'record' && A.record) go('record', { trackingId: A.record.trackingId });
+    else go(A.view || 'dashboard');
+  });
+
+  $('form-global').addEventListener('submit', function (e) {
+    e.preventDefault();
+    var q = $('in-global').value.trim();
+    A.list = { status: 'All', q: q, marketplace: '', page: 1, sort: 'desc' };
+    $('in-global').value = '';
+    go('submissions');
+  });
+
+  function setPendingBadge(n) {
+    var el = $('nav-pending');
+    el.hidden = !n;
+    el.textContent = n;
+  }
+
+  /* ---------- Dashboard ---------- */
+
+  function loadDashboard() {
+    $('d-stats').innerHTML = new Array(7).join('<div class="stat"><div class="skel" style="height:14px;width:60%"></div><div class="skel mt-8" style="height:28px;width:40%"></div></div>');
+    api('adm_dashboard').then(function (res) {
+      if (!res.ok) { if (!res.handled) toast(res.message); return; }
+      stamp();
+      var c = res.counts;
+      setPendingBadge(c['Submission Received']);
+      var cards = [
+        ['Total Submissions', res.total, 'All', 'var(--navy-700)'],
+        ['Pending', c['Submission Received'], 'Submission Received', DOT['Submission Received']],
+        ['Under Verification', c['Under Verification'], 'Under Verification', DOT['Under Verification']],
+        ['Approved', c['Approved'], 'Approved', DOT['Approved']],
+        ['Rejected', c['Rejected'], 'Rejected', DOT['Rejected']],
+        ['Cashback Paid', res.cashbackPaidCount, 'Reward Paid', DOT['Reward Paid']],
+        ['Total Cashback Amount', '₹' + Number(res.cashbackPaidAmount || 0).toLocaleString('en-IN'), 'Reward Paid', DOT['Reward Paid'], true]
+      ];
+      $('d-stats').innerHTML = cards.map(function (k) {
+        return '<div class="stat' + (k[4] ? ' wide' : '') + '" data-filter="' + esc(k[2]) + '"><div class="k"><i style="background:' + k[3] + '"></i>' + esc(k[0]) + '</div><div class="v">' + esc(k[1]) + '</div></div>';
+      }).join('');
+
+      var at = res.attention;
+      $('d-att').innerHTML = [
+        ['Waiting more than 2 days', at.oldPending, 'Submission Received'],
+        ['Waiting for customer information', at.infoWaiting, 'Under Verification'],
+        ['Approved, reward not yet sent', at.approved, 'Approved']
+      ].map(function (a) {
+        return '<li><span>' + esc(a[0]) + '</span><a data-filter="' + esc(a[2]) + '"><b' + (a[1] ? '' : ' class="muted"') + '>' + a[1] + '</b></a></li>';
+      }).join('');
+
+      var max = Math.max.apply(null, res.days.map(function (d) { return d.n; }).concat([1]));
+      $('d-bars').innerHTML = res.days.map(function (d) {
+        return '<div title="' + esc(d.label) + ': ' + d.n + '" style="height:' + Math.round(d.n / max * 100) + '%"></div>';
+      }).join('');
+      $('d-bars-x').innerHTML = '<span>' + esc(res.days[0].label) + '</span><span>' + esc(res.days[14].label) + '</span><span>Today</span>';
+      var total = res.total || 1;
+      $('d-mkt').innerHTML = Object.keys(res.byMarket).map(function (m) {
+        return '<span><b>' + esc(m) + '</b> ' + Math.round(res.byMarket[m] / total * 100) + '% (' + res.byMarket[m] + ')</span>';
+      }).join('') || '<span class="muted">No submissions yet</span>';
+
+      $('d-recent').innerHTML = res.recent.map(function (r) {
+        return '<tr data-open="' + esc(r.trackingId) + '"><td class="mono">' + esc(r.trackingId) + '</td><td>' + (esc(r.name) || '<span class="muted">—</span>') +
+          '</td><td>' + esc(r.marketplace) + '</td><td>' + esc(r.orderId) + '</td><td>' + esc(r.submittedAt) + '</td><td>' + badge(r.status) + '</td></tr>';
+      }).join('') || '<tr><td colspan="6" class="empty">No submissions yet. Share your QR code to get the first one.</td></tr>';
+
+      if (res.storage && res.storage.limit > 0) {
+        var pct = Math.min(100, res.storage.used / res.storage.limit * 100);
+        $('d-storage').hidden = false;
+        $('d-meter').style.width = pct.toFixed(1) + '%';
+        $('d-meter').style.background = pct > 85 ? 'var(--red-600)' : 'var(--navy-700)';
+        $('d-storage-text').textContent = gb(res.storage.used) + ' of ' + gb(res.storage.limit) + ' used (' + pct.toFixed(0) + '%) across your whole Google account';
+      }
+    });
+  }
+
+  function gb(bytes) { return (bytes / 1073741824).toFixed(bytes > 10737418240 ? 0 : 1) + ' GB'; }
+
+  /* ---------- Submissions list ---------- */
+
+  function loadList() {
+    var L = A.list;
+    $('s-q').value = L.q;
+    $('s-market').value = L.marketplace;
+    $('s-sort-ind').innerHTML = L.sort === 'asc' ? '&uarr;' : '&darr;';
+    $('s-body').innerHTML = '<tr><td colspan="10"><div class="skel" style="height:14px"></div><div class="skel mt-8" style="height:14px"></div><div class="skel mt-8" style="height:14px;width:70%"></div></td></tr>';
+    api('adm_listSubmissions', L).then(function (res) {
+      if (!res.ok) { if (!res.handled) toast(res.message); return; }
+      stamp();
+      setPendingBadge(res.counts['Submission Received']);
+      $('s-chips').innerHTML = ['All'].concat(STATUSES).map(function (s) {
+        return '<button type="button" class="chip' + (L.status === s ? ' active' : '') + '" data-chip="' + esc(s) + '">' +
+          esc(s === 'All' ? 'All' : SHORT[s]) + ' <span>' + (res.counts[s] || 0) + '</span></button>';
+      }).join('');
+
+      $('s-body').innerHTML = res.rows.map(function (r) {
+        var flags = '';
+        if (r.infoPending) flags += '<span class="flag info" title="Waiting for customer information">' + icon('message') + '</span>';
+        if (r.repeatMobile) flags += '<span class="flag warn" title="This mobile number has other submissions">' + icon('users') + '</span>';
+        return '<tr data-open="' + esc(r.trackingId) + '">' +
+          '<td class="mono">' + esc(r.trackingId) + '</td>' +
+          '<td>' + (esc(r.name) || '<span class="muted">—</span>') + '</td>' +
+          '<td>' + esc(r.mobileMasked) + '</td>' +
+          '<td>' + esc(r.marketplace) + '</td>' +
+          '<td>' + esc(r.orderId) + '</td>' +
+          '<td>' + esc(r.submittedAt) + '</td>' +
+          '<td>' + r.photos + '</td>' +
+          '<td>' + badge(r.status) + flags + '</td>' +
+          '<td>' + (esc(r.reward) || '<span class="muted">—</span>') + '</td>' +
+          '<td style="color:var(--ink-500)">' + icon('chev-right') + '</td></tr>';
+      }).join('') || '<tr><td colspan="10" class="empty">No submissions match. <a href="#" id="s-clear2">Clear filters</a></td></tr>';
+
+      var from = res.total ? (res.page - 1) * 50 + 1 : 0, to = Math.min(res.page * 50, res.total);
+      $('s-pager').innerHTML = '<span>Showing ' + from + '–' + to + ' of ' + res.total + '</span>' +
+        '<div class="row"><button class="btn btn-outline btn-sm" type="button" data-page="' + (res.page - 1) + '"' + (res.page <= 1 ? ' disabled' : '') + '>' + icon('chev-left') + 'Previous</button>' +
+        '<span style="align-self:center;padding:0 6px">Page ' + res.page + ' of ' + res.pages + '</span>' +
+        '<button class="btn btn-outline btn-sm" type="button" data-page="' + (res.page + 1) + '"' + (res.page >= res.pages ? ' disabled' : '') + '>Next' + icon('chev-right') + '</button></div>';
+      A.list.page = res.page;
+    });
+  }
+
+  $('s-chips').addEventListener('click', function (e) {
+    var c = e.target.closest('[data-chip]');
+    if (!c) return;
+    A.list.status = c.getAttribute('data-chip');
+    A.list.page = 1;
+    loadList();
+  });
+  $('s-pager').addEventListener('click', function (e) {
+    var b = e.target.closest('[data-page]');
+    if (!b || b.disabled) return;
+    A.list.page = Number(b.getAttribute('data-page'));
+    loadList();
+    window.scrollTo(0, 0);
+  });
+  $('form-filter').addEventListener('submit', function (e) {
+    e.preventDefault();
+    A.list.q = $('s-q').value.trim();
+    A.list.marketplace = $('s-market').value;
+    A.list.page = 1;
+    loadList();
+  });
+  $('s-market').addEventListener('change', function () { A.list.marketplace = this.value; A.list.page = 1; loadList(); });
+  function clearFilters(e) { if (e) e.preventDefault(); A.list = { status: 'All', q: '', marketplace: '', page: 1, sort: 'desc' }; loadList(); }
+  $('s-clear').addEventListener('click', clearFilters);
+  $('s-body').addEventListener('click', function (e) { if (e.target.id === 's-clear2') clearFilters(e); });
+  $('s-sort').addEventListener('click', function () { A.list.sort = A.list.sort === 'asc' ? 'desc' : 'asc'; A.list.page = 1; loadList(); });
+
+  /* ---------- Record page ---------- */
+
+  $('r-back').addEventListener('click', function () { go('submissions'); });
+
+  function loadRecord(trackingId) {
+    $('r-body').innerHTML = '<div class="rec-head"><div class="skel" style="height:24px;width:240px"></div><div class="skel mt-8" style="height:14px;width:360px"></div></div>' +
+      '<div class="rec-grid"><div class="panel"><div class="skel" style="height:180px"></div></div><div class="panel"><div class="skel" style="height:120px"></div></div></div>';
+    api('adm_getSubmission', { trackingId: trackingId }).then(function (res) {
+      if (!res.ok) {
+        if (!res.handled) { toast(res.message); go('submissions'); }
+        return;
+      }
+      stamp();
+      renderRecord(res.record);
+    });
+  }
+
+  function actionButtons(r) {
+    var b = [];
+    var s = r.status;
+    if (s === 'Submission Received') b.push(['start_verification', 'Start Verification', 'btn-primary']);
+    if (s === 'Under Verification') b.push(['approve', 'Approve Submission', 'btn-success']);
+    if (s === 'Submission Received' || s === 'Under Verification') {
+      b.push(['request_info', 'Request Additional Information', 'btn-outline']);
+      b.push(['reject', 'Reject Submission', 'btn-outline" style="color:var(--red-600);border-color:#F3B4B4']);
+    }
+    if (s === 'Rejected') {
+      b.push(['reopen', 'Reopen for Verification', 'btn-outline']);
+      if (!r.resubmitAllowed) b.push(['allow_resubmit', 'Allow Customer to Resubmit', 'btn-outline']);
+    }
+    var html = b.map(function (x) { return '<button type="button" class="btn ' + x[2] + '" data-act="' + x[0] + '">' + esc(x[1]) + '</button>'; }).join('');
+    html += '<button type="button" class="btn btn-ghost" id="r-copy-link">' + icon('copy') + 'Copy customer link</button>';
+    if (s === 'Approved') html = '<span class="small muted" style="align-self:center">Approved. Reward recording comes with the Cashback screen (Phase 4).</span>' + html;
+    return html;
+  }
+
+  function renderRecord(r) {
+    A.record = r;
+    A.full = {};
+    var notices = '';
+    if (r.status === 'Under Verification' && r.infoRequest) {
+      notices += '<div class="notice notice-info" style="margin-bottom:16px">' + icon('message') + '<div><b>Waiting for customer:</b> ' + esc(r.infoRequest) + '</div></div>';
+    }
+    if (r.status === 'Rejected' && r.rejectionReason) {
+      notices += '<div class="notice notice-error" style="margin-bottom:16px">' + icon('alert') + '<div><b>Rejection reason shown to customer:</b> ' + esc(r.rejectionReason) + '</div></div>';
+    }
+    if (r.resubmitAllowed) {
+      notices += '<div class="notice notice-success" style="margin-bottom:16px">' + icon('check') + '<div>The customer may submit this order again.</div></div>';
+    }
+    if (r.otherSubmissions.length) {
+      notices += '<div class="notice notice-warn" style="margin-bottom:16px">' + icon('users') + '<div>This mobile number has ' + r.otherSubmissions.length +
+        ' other submission' + (r.otherSubmissions.length > 1 ? 's' : '') + ': ' + r.otherSubmissions.map(function (o) {
+          return '<a href="#" data-open="' + esc(o.trackingId) + '">' + esc(o.trackingId) + '</a> (' + esc(SHORT[o.status] || o.status) + ')';
+        }).join(', ') + '</div></div>';
+    }
+
+    var photos = r.uploads.map(function (u, i) {
+      return '<div class="ph"><div class="img" data-lb="' + i + '" id="ph-' + esc(u.uploadId) + '"><span class="spinner" style="color:var(--ink-500)"></span></div>' +
+        '<div class="cap"><b title="' + esc(u.name) + '">' + esc(u.name) + '</b>' + (u.type === 'Review Screenshot' ? '<span class="tag-shot">Screenshot</span> ' : '') + esc(u.sizeKb) + ' KB</div></div>';
+    }).join('') || '<p class="muted">No photos.</p>';
+
+    var activity = r.activity.map(function (a) {
+      return '<li><div><b>' + esc(a.action) + '</b>' + (a.next && a.prev ? ' <span class="muted">' + esc(SHORT[a.prev] || a.prev) + ' → ' + esc(SHORT[a.next] || a.next) + '</span>' : '') + '</div>' +
+        '<div class="when">' + esc(a.at) + ' · ' + esc(a.actor) + '</div>' + (a.note ? '<div class="note">' + esc(a.note) + '</div>' : '') + '</li>';
+    }).join('');
+
+    $('r-body').innerHTML =
+      '<div class="rec-head"><div class="line1"><h1>' + esc(r.trackingId) + '</h1>' + badge(r.status) + '</div>' +
+      '<div class="meta">' + esc(r.marketplace) + ' · Order ' + esc(r.orderId) + ' · Submitted ' + esc(r.submittedAt) + '</div>' +
+      '<div class="actions">' + actionButtons(r) + '</div></div>' + notices +
+      '<div class="rec-grid"><div>' +
+        '<div class="panel"><h3>Customer</h3><dl class="kv2">' +
+          '<dt>Name</dt><dd>' + (esc(r.name) || '<span class="muted">Not given</span>') + '</dd>' +
+          '<dt>Mobile</dt><dd>+91 ' + esc(r.mobile) + '</dd>' +
+          '<dt>Marketplace</dt><dd>' + esc(r.marketplace) + '</dd>' +
+          '<dt>Order ID</dt><dd>' + esc(r.orderId) + '</dd>' +
+          '<dt>Submitted</dt><dd>' + esc(r.submittedAt) + '</dd>' +
+          '<dt>Last updated</dt><dd>' + esc(r.lastUpdated) + '</dd>' +
+          '<dt>Data consent</dt><dd><span class="pill ' + (r.dataConsent === 'Yes' ? 'yes' : 'no') + '">' + esc(r.dataConsent || 'No') + '</span></dd>' +
+          '<dt>Promo photo use</dt><dd><span class="pill ' + (r.promoConsent === 'Yes' ? 'yes' : 'no') + '">' + (r.promoConsent === 'Yes' ? 'Allowed' : 'Not allowed') + '</span></dd>' +
+        '</dl></div>' +
+        '<div class="panel"><h3>Photos and screenshots (' + r.uploads.length + ')</h3><div class="photos">' + photos + '</div></div>' +
+        '<div class="panel"><h3>Customer feedback</h3>' + (r.feedback ? '<div class="feedback-box">' + esc(r.feedback) + '</div>' : '<p class="muted mb-0">No feedback written.</p>') + '</div>' +
+      '</div><div>' +
+        '<div class="panel"><h3>Admin notes <span class="xs muted" style="font-weight:400">(private)</span></h3>' +
+          '<textarea class="textarea" id="r-notes" maxlength="2000" placeholder="Only you can see this">' + esc(r.notes) + '</textarea>' +
+          '<button class="btn btn-outline btn-sm mt-8" type="button" id="r-save-notes"><span class="spinner"></span><span>Save notes</span></button></div>' +
+        '<div class="panel"><h3>Activity</h3><ul class="act-list">' + activity + '</ul></div>' +
+      '</div></div>';
+
+    loadThumbs(r);
+  }
+
+  /** Loads thumbnails 3 at a time. */
+  function loadThumbs(r) {
+    var queue = r.uploads.slice();
+    var forId = r.trackingId;
+    function next() {
+      var u = queue.shift();
+      if (!u) return;
+      api('adm_getPhoto', { uploadId: u.uploadId, size: 'thumb' }).then(function (res) {
+        if (!A.record || A.record.trackingId !== forId) return;
+        var box = $('ph-' + u.uploadId);
+        if (box) box.innerHTML = res.ok ? '<img src="' + res.dataUrl + '" alt="' + esc(u.name) + '">' : '<span class="xs muted center">' + esc(res.message || 'Not available') + '</span>';
+        next();
+      });
+    }
+    next(); next(); next();
+  }
+
+  $('r-body').addEventListener('click', function (e) {
+    var act = e.target.closest('[data-act]');
+    if (act) { openActionModal(act.getAttribute('data-act')); return; }
+    var lb = e.target.closest('[data-lb]');
+    if (lb) { openLightbox(Number(lb.getAttribute('data-lb'))); return; }
+    if (e.target.closest('#r-copy-link')) {
+      copyText(A.record.trackUrl).then(function (ok) { toast(ok ? 'Customer tracking link copied.' : 'Could not copy.'); });
+      return;
+    }
+    var save = e.target.closest('#r-save-notes');
+    if (save) {
+      setLoading(save, true);
+      api('adm_saveNotes', { trackingId: A.record.trackingId, notes: $('r-notes').value }).then(function (res) {
+        setLoading(save, false);
+        if (res.ok) toast('Notes saved.'); else if (!res.handled) toast(res.message);
+      });
+    }
+  });
+
+  /* ---------- Action modals ---------- */
+
+  var REJECT_PRESETS = ['Photo is not clear', 'Order ID not found', 'Duplicate submission', 'Not our product', 'Photos do not match the order'];
+  var INFO_PRESETS = ['Please add a clear photo of the product label.', 'Please add a photo showing the full product.', 'Please check your order ID and send it again.'];
+
+  function openActionModal(action) {
+    var r = A.record;
+    var cfg = {
+      start_verification: { title: 'Start verification?', text: 'The customer will see "Under Verification".', btn: 'Start Verification', cls: 'btn-primary' },
+      approve: { title: 'Approve ' + r.trackingId + '?', text: 'The customer will see "Approved". Reward is recorded separately.', btn: 'Approve', cls: 'btn-success' },
+      reject: { title: 'Reject ' + r.trackingId, text: 'The customer will see this reason on their tracking page.', btn: 'Reject Submission', cls: 'btn-danger', field: 'reason', presets: REJECT_PRESETS, placeholder: 'Reason for rejection' },
+      request_info: { title: 'Request additional information', text: 'This message appears as "Action needed" on the customer\'s tracking page.', btn: 'Send Request', cls: 'btn-primary', field: 'message', presets: INFO_PRESETS, placeholder: 'What should the customer send?' },
+      reopen: { title: 'Reopen for verification?', text: 'Status goes back to "Under Verification" and the rejection reason is removed.', btn: 'Reopen', cls: 'btn-primary' },
+      allow_resubmit: { title: 'Allow customer to submit again?', text: 'The customer can use the same order ID to make a new submission. This record stays as Rejected.', btn: 'Allow', cls: 'btn-primary' }
+    }[action];
+    if (!cfg) return;
+
+    var body = '<p class="small" style="margin-top:0">' + esc(cfg.text) + '</p>';
+    if (cfg.field) {
+      body += '<div class="presets">' + cfg.presets.map(function (p) { return '<button type="button" data-preset="' + esc(p) + '">' + esc(p) + '</button>'; }).join('') + '</div>' +
+        '<div class="field mb-0" id="m-field"><textarea class="textarea" id="m-text" maxlength="' + (cfg.field === 'reason' ? 300 : 500) + '" placeholder="' + esc(cfg.placeholder) + '"></textarea><div class="error"></div></div>';
+    }
+    modal({
+      title: cfg.title, body: body, confirm: cfg.btn, cls: cfg.cls,
+      onOpen: function (m) {
+        m.querySelectorAll('[data-preset]').forEach(function (p) {
+          p.addEventListener('click', function () { $('m-text').value = p.getAttribute('data-preset'); setFieldError($('m-field'), ''); $('m-text').focus(); });
+        });
+        if ($('m-text')) $('m-text').focus();
+      },
+      onConfirm: function () {
+        var payload = { trackingId: r.trackingId, action: action, expectedStatus: r.status };
+        if (cfg.field) {
+          var v = $('m-text').value.trim();
+          if (!v) { setFieldError($('m-field'), cfg.field === 'reason' ? 'Please give a reason.' : 'Please write a message.'); return false; }
+          payload[cfg.field] = v;
+        }
+        return api('adm_action', payload).then(function (res) {
+          if (res.ok) { renderRecord(res.record); toast('Saved: ' + res.record.status); return true; }
+          if (res.handled) return true;
+          toast(res.message, 4500);
+          if (res.code === 'CONFLICT' || res.code === 'STATE') { loadRecord(r.trackingId); return true; }
+          return false;
+        });
+      }
+    });
+  }
+
+  /** Small modal: { title, body (html), confirm, cls, onOpen(el), onConfirm() -> bool | Promise<bool> } */
+  function modal(o) {
+    var root = $('modal-root');
+    root.innerHTML = '<div class="modal-bg"><div class="modal" role="dialog" aria-modal="true"><header><h3>' + esc(o.title) + '</h3></header>' +
+      '<div class="body">' + o.body + '</div><footer><button type="button" class="btn btn-outline" data-m="cancel">Cancel</button>' +
+      '<button type="button" class="btn ' + o.cls + '" data-m="ok"><span class="spinner"></span><span>' + esc(o.confirm) + '</span></button></footer></div></div>';
+    var bg = root.firstChild;
+    function close() { root.innerHTML = ''; document.removeEventListener('keydown', onKey); }
+    function onKey(e) { if (e.key === 'Escape') close(); }
+    document.addEventListener('keydown', onKey);
+    bg.addEventListener('click', function (e) {
+      if (e.target === bg || e.target.closest('[data-m="cancel"]')) { close(); return; }
+      var ok = e.target.closest('[data-m="ok"]');
+      if (!ok) return;
+      var out = o.onConfirm();
+      if (out === false) return;
+      if (out && typeof out.then === 'function') {
+        setLoading(ok, true);
+        out.then(function (done) { if (done) close(); else setLoading(ok, false); });
+      } else close();
+    });
+    if (o.onOpen) o.onOpen(bg);
+  }
+
+  /* ---------- Lightbox ---------- */
+
+  function openLightbox(index) {
+    var list = A.record.uploads;
+    var root = $('lb-root');
+    function show(i) {
+      index = (i + list.length) % list.length;
+      var u = list[index];
+      root.innerHTML = '<div class="lb"><div class="bar"><span class="name">' + esc(u.name) + ' <span class="muted xs">(' + (index + 1) + ' of ' + list.length + ')</span></span>' +
+        '<a class="btn btn-sm" id="lb-dl" ' + (A.full[u.uploadId] ? 'href="' + A.full[u.uploadId] + '" download="' + esc(A.record.trackingId + '_' + u.name) + '"' : 'aria-disabled="true"') + '>' + icon('download') + 'Download</a>' +
+        '<a class="btn btn-sm" href="' + esc(u.driveUrl) + '" target="_blank" rel="noopener">' + icon('external') + 'Open in Drive</a>' +
+        '<button class="btn btn-sm" type="button" data-lb-close>' + icon('x') + 'Close</button></div>' +
+        '<div class="stage">' + (list.length > 1 ? '<button class="nav-btn prev" type="button" data-lb-go="-1" aria-label="Previous">' + icon('chev-left') + '</button>' : '') +
+        (A.full[u.uploadId] ? '<img src="' + A.full[u.uploadId] + '" alt="' + esc(u.name) + '">' : '<span class="spinner" style="color:#fff;width:28px;height:28px"></span>') +
+        (list.length > 1 ? '<button class="nav-btn next" type="button" data-lb-go="1" aria-label="Next">' + icon('chev-right') + '</button>' : '') + '</div></div>';
+      if (!A.full[u.uploadId]) {
+        var want = u.uploadId;
+        api('adm_getPhoto', { uploadId: want, size: 'full' }).then(function (res) {
+          if (!res.ok) { if (!res.handled) toast(res.message); return; }
+          A.full[want] = res.dataUrl;
+          if (root.firstChild && list[index].uploadId === want) show(index);
+        });
+      }
+    }
+    function onKey(e) {
+      if (!root.firstChild) { document.removeEventListener('keydown', onKey); return; }
+      if (e.key === 'Escape') close();
+      if (e.key === 'ArrowRight') show(index + 1);
+      if (e.key === 'ArrowLeft') show(index - 1);
+    }
+    function close() { root.innerHTML = ''; document.removeEventListener('keydown', onKey); }
+    root.onclick = function (e) {
+      if (e.target.closest('[data-lb-close]') || e.target.classList.contains('stage')) { close(); return; }
+      var g = e.target.closest('[data-lb-go]');
+      if (g) show(index + Number(g.getAttribute('data-lb-go')));
+    };
+    document.addEventListener('keydown', onKey);
+    show(index);
+  }
+
+  /* ---------- Settings ---------- */
+
+  function loadSettings() {
+    var base = BOOT.appUrl || '';
+    $('set-portal').innerHTML = base ? '<a href="' + esc(base) + '" target="_blank" rel="noopener">' + esc(base) + '</a>' : '<span class="muted">Deploy the web app to see the link</span>';
+    $('set-track').innerHTML = base ? '<a href="' + esc(base + '?view=track') + '" target="_blank" rel="noopener">' + esc(base + '?view=track') + '</a>' : '';
+  }
+
+  $('form-pw').addEventListener('submit', function (e) {
+    e.preventDefault();
+    ['f-cur', 'f-nxt', 'f-nxt2'].forEach(function (id) { setFieldError($(id), ''); });
+    var cur = $('in-cur').value, nxt = $('in-nxt').value, nxt2 = $('in-nxt2').value;
+    if (!cur) { setFieldError($('f-cur'), 'Please enter your current password.'); return; }
+    if (nxt.length < 8) { setFieldError($('f-nxt'), 'Use at least 8 characters.'); return; }
+    if (nxt !== nxt2) { setFieldError($('f-nxt2'), 'Passwords do not match.'); return; }
+    var btn = $('btn-pw');
+    setLoading(btn, true);
+    api('adm_changePassword', { current: cur, next: nxt }).then(function (res) {
+      setLoading(btn, false);
+      if (res.ok) {
+        A.session = res.session;
+        writeStore('triva_admin', res.session);
+        $('form-pw').reset();
+        toast('Password updated. Other devices were signed out.');
+      } else if (!res.handled) {
+        setFieldError($(res.code === 'WRONG' ? 'f-cur' : 'f-nxt'), res.message);
+      }
+    });
+  });
+
+  /* ---------- Start ---------- */
+  hydrateIcons();
+  if (A.session) {
+    $('login-view').hidden = true;
+    $('app').hidden = false;
+    go('dashboard');
+  } else {
+    showLogin();
+  }
+</script>

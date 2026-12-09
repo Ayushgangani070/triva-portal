@@ -1,0 +1,43 @@
+# OPTIONAL: pushes apps-script/Code.gs to Google Apps Script and updates the live deployment.
+# Does nothing until these repository secrets exist:
+#   CLASPRC_JSON   – contents of ~/.clasprc.json after running `npx @google/clasp@2.4.2 login` once on a computer
+#   SCRIPT_ID      – Apps Script > Project Settings > Script ID
+#   DEPLOYMENT_ID  – Apps Script > Deploy > Manage deployments > Deployment ID
+# Also turn on the Apps Script API once: https://script.google.com/home/usersettings
+name: Deploy Apps Script backend
+
+on:
+  push:
+    branches: [main]
+    paths: ['apps-script/Code.gs', 'apps-script/appsscript.json']
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  push:
+    runs-on: ubuntu-latest
+    env:
+      CLASPRC_JSON: ${{ secrets.CLASPRC_JSON }}
+      SCRIPT_ID: ${{ secrets.SCRIPT_ID }}
+      DEPLOYMENT_ID: ${{ secrets.DEPLOYMENT_ID }}
+    steps:
+      - name: Skip when secrets are not set
+        if: env.CLASPRC_JSON == '' || env.SCRIPT_ID == '' || env.DEPLOYMENT_ID == ''
+        run: echo "Apps Script secrets not set; skipping. Paste Code.gs by hand instead (see README)."
+
+      - uses: actions/checkout@v4
+        if: env.CLASPRC_JSON != '' && env.SCRIPT_ID != '' && env.DEPLOYMENT_ID != ''
+
+      - name: Push and redeploy
+        if: env.CLASPRC_JSON != '' && env.SCRIPT_ID != '' && env.DEPLOYMENT_ID != ''
+        run: |
+          umask 077
+          printf '%s' "$CLASPRC_JSON" > ~/.clasprc.json
+          mkdir -p /tmp/gas
+          cp apps-script/Code.gs apps-script/appsscript.json /tmp/gas/
+          printf '{"scriptId":"%s","rootDir":"/tmp/gas"}' "$SCRIPT_ID" > .clasp.json
+          npx --yes @google/clasp@2.4.2 push --force
+          npx --yes @google/clasp@2.4.2 deploy --deploymentId "$DEPLOYMENT_ID" --description "GitHub ${GITHUB_SHA::7}"
+          rm -f ~/.clasprc.json .clasp.json
