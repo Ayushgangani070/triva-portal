@@ -90,7 +90,9 @@ const SCHEMA = [
     deletion_id TEXT PRIMARY KEY, created_at INTEGER, tracking_id TEXT, what TEXT, files INTEGER, by_who TEXT, note TEXT)`,
   `CREATE TABLE IF NOT EXISTS settings (key TEXT PRIMARY KEY, value TEXT)`,
   `CREATE TABLE IF NOT EXISTS sessions (token_hash TEXT PRIMARY KEY, created_at INTEGER, expires_at INTEGER)`,
-  `CREATE TABLE IF NOT EXISTS kv (key TEXT PRIMARY KEY, value TEXT, expires_at INTEGER)`
+  `CREATE TABLE IF NOT EXISTS kv (key TEXT PRIMARY KEY, value TEXT, expires_at INTEGER)`,
+  `CREATE TABLE IF NOT EXISTS ledger (
+    ledger_id TEXT PRIMARY KEY, tracking_id TEXT, order_id TEXT, marketplace TEXT, amount REAL, paid_at INTEGER, reference TEXT, purged_at INTEGER)`
 ];
 
 /* ===================================================================== *
@@ -682,6 +684,7 @@ async function repeatMobiles(c, rows) {
 async function adm_dashboard(c, session) {
   await requireAdmin(c, session);
   c.later(runRetentionIfDue(c));
+  c.later(runMonthlyPurgeIfDue(c));
   const now = Date.now();
   const since = now - 30 * DAY;
   const [counts, markets, recent, paid, att1, att2, att3, days, unread, storage] = await Promise.all([
@@ -1145,6 +1148,46 @@ async function runRetentionIfDue(c) {
   if (Date.now() - last > 12 * 3600 * 1000) await runRetention(c);
 }
 
+/* Monthly purge (Free-plan storage): on the 1st of each month (IST) every photo and record from
+   earlier months is deleted. Rewards not yet Paid are kept until they are paid, so no money is lost.
+   Small batches only: D1 allows 50 queries per request, so 3 records per run, checked every 5 minutes. */
+function istMonthStart(ts) {
+  const d = new Date(ts + 5.5 * 3600000);
+  return Date.UTC(d.getUTCFullYear(), d.getUTCMonth(), 1) - 5.5 * 3600000;
+}
+function istMonthKey(ts) {
+  const d = new Date(ts + 5.5 * 3600000);
+  return d.getUTCFullYear() + '-' + String(d.getUTCMonth() + 1).padStart(2, '0');
+}
+
+async function runMonthlyPurgeIfDue(c) {
+  const now = Date.now();
+  const monthKey = istMonthKey(now);
+  if ((await kvGet(c, 'monthly_purge_done')) === monthKey) return;
+  const last = toInt(await kvGet(c, 'monthly_purge_check'), 0);
+  if (now - last < 5 * 60000) return;
+  await kvSet(c, 'monthly_purge_check', now);
+  const cutoff = istMonthStart(now);
+  const { results: due } = await c.db.prepare(`SELECT c.tracking_id FROM customers c LEFT JOIN cashback cb ON cb.tracking_id = c.tracking_id
+      WHERE c.submitted_at < ?1 AND (cb.status IS NULL OR cb.status NOT IN ('Pending', 'Approved', 'Processing')) LIMIT 3`).bind(cutoff).all();
+  if (!due.length) { await kvSet(c, 'monthly_purge_done', monthKey); return; }
+  for (const d of due) {
+    const { results: ups } = await c.db.prepare('SELECT r2_key, thumb_key, status FROM uploads WHERE tracking_id = ?1').bind(d.tracking_id).all();
+    const keys = []; let files = 0;
+    ups.forEach((u) => { if (u.status !== 'Deleted') files++; if (u.r2_key) keys.push(u.r2_key); if (u.thumb_key) keys.push(u.thumb_key); });
+    if (keys.length) await c.r2.delete(keys);
+    // Paid rewards go to the ledger first (order, amount, date, payment reference; no name, mobile or UPI).
+    await c.db.batch([
+      c.db.prepare(`INSERT OR IGNORE INTO ledger (ledger_id, tracking_id, order_id, marketplace, amount, paid_at, reference, purged_at)
+        SELECT ?2, c.tracking_id, c.order_id, c.marketplace, cb.amount, cb.paid_at, cb.reference, ?3
+        FROM cashback cb JOIN customers c ON c.tracking_id = cb.tracking_id WHERE cb.tracking_id = ?1 AND cb.status = 'Paid'`)
+        .bind(d.tracking_id, upperId('LED'), now)
+    ].concat(['uploads', 'messages', 'cashback', 'activity', 'customers'].map((t) =>
+      c.db.prepare(`DELETE FROM ${t} WHERE tracking_id = ?1`).bind(d.tracking_id)), [
+      deletionStmt(c, d.tracking_id, 'Complete record (monthly purge)', files, 'rule', 'monthly purge')]));
+  }
+}
+
 /** Removes uploads of forms never submitted (runs at most once an hour, after the response). */
 async function cleanupDrafts(c) {
   const last = toInt(await kvGet(c, 'last_draft_cleanup'), 0);
@@ -1296,6 +1339,7 @@ export async function onRequestPost(context) {
   try {
     c = makeContext(context);
     await ensureSchema(c.db);
+    c.later(runMonthlyPurgeIfDue(c));
   } catch (e) {
     console.error('setup', e && e.stack || e);
     return json({ ok: false, code: 'SERVER', message: MSG.SERVER });
